@@ -80,7 +80,7 @@ import { toast } from '@/hooks/use-toast';
 import { ObjectCoverPickerDialog } from '@/components/ObjectCoverPickerDialog';
 
 import { isPrivacyValid, type PendingPinChange, PrivacySettings } from '@/components/PrivacySettings';
-import { COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
+import { byTitle, COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
@@ -559,15 +559,6 @@ export default function EventAlbumManagement() {
     return getCoverPhoto(albumPhotos, albumCoverPhotoId);
   }, [selectedAlbum, albumDropboxCoverImageName, albumCoverPhotoId, displayPhotos, albumPhotos]);
   
-  const parentEventCover = useMemo(() => {
-    if (!selectedAlbumEvent) return null;
-    // We only care about uploaded photos for this check
-    if (selectedAlbumEvent.dropbox_cover_album_id) return null;
-
-    const eventPhotos = photosByEvent[selectedAlbumEvent.id] ?? [];
-    // Check against the saved cover_photo_id from the database record
-    return getCoverPhoto(eventPhotos, selectedAlbumEvent.cover_photo_id);
-  }, [selectedAlbumEvent, photosByEvent]);
 
 
   const handleToggleSelectPhoto = (photoId: string) => {
@@ -576,14 +567,20 @@ export default function EventAlbumManagement() {
     );
   };
 
-  const selectablePhotoIds = useMemo(() => {
-    const albumCoverId = albumCover?.id;
-    const eventCoverId = parentEventCover?.id;
-
-    return displayPhotos
-      .filter(p => !p.isDropbox && p.id !== albumCoverId && p.id !== eventCoverId)
-      .map(p => p.id);
-  }, [displayPhotos, albumCover, parentEventCover]);
+  // Every stored photo can be selected; copying never touches covers. Only a
+  // cover the photographer CHOSE (saved on the album or event) cannot be
+  // moved away, or the album/event would point at a photo it no longer has.
+  // The default cover - the first photo when none was chosen - just moves:
+  // the next photo becomes the default.
+  const selectablePhotoIds = useMemo(
+    () => displayPhotos.filter((p) => !p.isDropbox).map((p) => p.id),
+    [displayPhotos],
+  );
+  const chosenCoverIds = useMemo(
+    () => new Set([selectedAlbum?.cover_photo_id, selectedAlbumEvent?.cover_photo_id].filter(Boolean) as string[]),
+    [selectedAlbum?.cover_photo_id, selectedAlbumEvent?.cover_photo_id],
+  );
+  const selectedChosenCover = selectedPhotoIds.some((id) => chosenCoverIds.has(id));
 
   const handleSelectAllPhotos = () => {
     // Check if every selectable photo is already in the selected list
@@ -602,8 +599,10 @@ export default function EventAlbumManagement() {
 
   const moveDestinationAlbums = useMemo(() => {
     if (!moveDestinationEventId) return [];
-    return galleryData.albums.filter(
-      (a) => a.event_id === moveDestinationEventId && a.id !== selectedAlbum?.id && a.source_type === 'upload'
+    return byTitle(
+      galleryData.albums.filter(
+        (a) => a.event_id === moveDestinationEventId && a.id !== selectedAlbum?.id && a.source_type === 'upload',
+      ),
     );
   }, [moveDestinationEventId, galleryData.albums, selectedAlbum]);
 
@@ -1591,10 +1590,16 @@ export default function EventAlbumManagement() {
                     <Button
                       variant="secondary"
                       onClick={() => openPlacementDialog('move')}
-                      disabled={selectedPhotoIds.length === 0 || isSaving}
+                      disabled={selectedPhotoIds.length === 0 || isSaving || selectedChosenCover}
+                      title={selectedChosenCover ? 'A chosen cover can be copied but not moved.' : undefined}
                     >
                       Move Selected ({selectedPhotoIds.length})
                     </Button>
+                  )}
+                  {selectedAlbum.source_type === 'upload' && selectedChosenCover && (
+                    <p className="basis-full text-xs text-muted-foreground">
+                      The selection includes the cover chosen for this album or event. It can be copied; to move it, choose a different cover first.
+                    </p>
                   )}
                 </div>
               )}
@@ -1626,9 +1631,6 @@ export default function EventAlbumManagement() {
                     ? photo.alt === albumDropboxCoverImageName
                     : photo.id === albumCoverPhotoId;
                   const isSelectedForMove = selectedPhotoIds.includes(photo.id);
-                  const isUnmovableCover =
-                    !photo.isDropbox &&
-                    (photo.id === albumCover?.id || photo.id === parentEventCover?.id);
                   return (
                     <div key={photo.id} className="relative">
                       <Card
@@ -1680,10 +1682,9 @@ export default function EventAlbumManagement() {
                           <Checkbox
                             id={`select-${photo.id}`}
                             checked={isSelectedForMove}
-                            onCheckedChange={() => !isUnmovableCover && handleToggleSelectPhoto(photo.id)}
+                            onCheckedChange={() => handleToggleSelectPhoto(photo.id)}
                             className="h-5 w-5 rounded-full border-white bg-black/30 data-[state=checked]:bg-blue-600 data-[state=checked]:text-white"
-                            disabled={isUnmovableCover}
-                            title={isUnmovableCover ? 'This photo is a cover image and cannot be moved.' : 'Select photo'}
+                            title="Select photo"
                           />
                         </div>
                       )}
@@ -1785,7 +1786,7 @@ export default function EventAlbumManagement() {
                   <SelectValue placeholder="Select an event" />
                 </SelectTrigger>
                 <SelectContent>
-                  {galleryData.events.map((event) => (
+                  {byTitle(galleryData.events).map((event) => (
                     <SelectItem key={event.id} value={event.id}>
                       {event.title}
                     </SelectItem>
