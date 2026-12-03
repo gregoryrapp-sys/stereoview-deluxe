@@ -23,6 +23,7 @@ import { exitPhotoFullscreen } from '@/lib/fullscreen';
 import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
+import { isVideoPath } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
@@ -118,6 +119,7 @@ export default function Gallery() {
   const { urls: dropboxThumbs, failed: dropboxThumbsFailed, settled: dropboxThumbsSettled } = useDropboxThumbnails(
     isDropboxAlbum ? selectedAlbum?.dropbox_folder_url : null,
     dropboxPhotos,
+    { posterAlbumId: selectedAlbum?.id },
   );
 
   const activePhotos = useMemo(() => {
@@ -133,10 +135,12 @@ export default function Gallery() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // Videos stream from Dropbox in the viewer; the tile shows their poster.
+        dropboxVideo: isVideoPath(file.name) ? { folderUrl: selectedAlbum!.dropbox_folder_url!, fileName: file.name } : undefined,
       }));
   }
   return galleryData.photos.filter((photo) => photo.albumId === selectedAlbumId);
-}, [isDropboxAlbum, dropboxPhotos, dropboxThumbs, dropboxThumbsFailed, galleryData.photos, selectedAlbumId, selectedEventId]);
+}, [isDropboxAlbum, dropboxPhotos, dropboxThumbs, dropboxThumbsFailed, selectedAlbum, galleryData.photos, selectedAlbumId, selectedEventId]);
 
   const sortedActivePhotos = usePhotoSort(activePhotos, photoSort);
 

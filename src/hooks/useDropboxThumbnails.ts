@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type DropboxFile, fetchDropboxThumbnailBlob, mapWithConcurrency } from '@/services/galleryService';
+import { dropboxVideoPoster } from '@/lib/dropboxVideoPoster';
+import { isVideoPath } from '@/lib/media';
 
 /** A live album of 70 photos must not open 70 Dropbox requests at once. */
 const THUMBNAIL_CONCURRENCY = 6;
@@ -17,6 +19,10 @@ const THUMBNAIL_CONCURRENCY = 6;
  *
  * `failed` holds the files whose thumbnail could not be fetched, so a grid can
  * stop showing them as still loading; `settled` counts both, for progress.
+ *
+ * Videos get a poster instead (see dropboxVideoPoster): cached, or made in
+ * this browser and - with `posterAlbumId`, i.e. on the photographer's own
+ * pages - saved for visitors.
  */
 export interface DropboxThumbnails {
   urls: Record<string, string>;
@@ -28,6 +34,7 @@ export interface DropboxThumbnails {
 export function useDropboxThumbnails(
   folderUrl: string | null | undefined,
   files: DropboxFile[],
+  { posterAlbumId }: { posterAlbumId?: string | null } = {},
 ): DropboxThumbnails {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, true>>({});
@@ -45,11 +52,10 @@ export function useDropboxThumbnails(
       if (cancelled) return;
       let blob: Blob;
       try {
-        blob = await fetchDropboxThumbnailBlob({
-          folderUrl,
-          fileName: file.name,
-          modified: file.client_modified,
-        });
+        const source = { folderUrl, fileName: file.name, modified: file.client_modified };
+        blob = isVideoPath(file.name)
+          ? await dropboxVideoPoster({ ...source, saveForAlbumId: posterAlbumId })
+          : await fetchDropboxThumbnailBlob(source);
       } catch (error) {
         if (!cancelled) setFailed((current) => ({ ...current, [file.id]: true }));
         throw error;

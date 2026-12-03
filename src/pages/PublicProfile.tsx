@@ -15,6 +15,7 @@ import PinGate from '@/components/PinGate';
 import { fetchGallery, type LockedInfo } from '@/lib/accessGrant';
 import { fetchDropboxThumbnailBlob, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
+import { isVideoPath } from '@/lib/media';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
 import SmartViewer from '@/components/SmartViewer';
 import ShareLinkButton from '@/components/ShareLinkButton';
@@ -205,6 +206,7 @@ export default function PublicProfile() {
   const { urls: dropboxThumbs, failed: dropboxThumbsFailed, settled: dropboxThumbsSettled } = useDropboxThumbnails(
     isLiveDropbox ? selectedAlbum?.dropbox_folder_url : null,
     dropboxFiles,
+    { posterAlbumId: ownerView && !previewAsVisitor ? selectedAlbum?.id : null },
   );
   const dropboxAlbumPhotos = useMemo<GalleryPhoto[]>(
     () =>
@@ -216,8 +218,10 @@ export default function PublicProfile() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // Videos stream from Dropbox in the viewer; the tile shows their poster.
+        dropboxVideo: isVideoPath(file.name) ? { folderUrl: selectedAlbum!.dropbox_folder_url!, fileName: file.name } : undefined,
       })),
-    [dropboxFiles, dropboxThumbs, dropboxThumbsFailed],
+    [dropboxFiles, dropboxThumbs, dropboxThumbsFailed, selectedAlbum],
   );
 
   // Management route for the object on screen (album, event, or the page).
@@ -580,9 +584,9 @@ export default function PublicProfile() {
                   <button
                     key={photo.id}
                     onClick={() => {
-                      if (photo.src) handlePhotoClick(index);
+                      if (photo.src || photo.dropboxVideo) handlePhotoClick(index);
                     }}
-                    disabled={!photo.src}
+                    disabled={!photo.src && !photo.dropboxVideo}
                     className="group overflow-hidden rounded-lg bg-secondary text-left transition-transform hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background disabled:cursor-wait disabled:hover:scale-100"
                   >
                     <span className="block aspect-square overflow-hidden">

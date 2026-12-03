@@ -12,6 +12,7 @@ import { type EyeTier, resolveAlignment, ZOOM_TIER_MIN_SCALE } from '@/lib/image
 import type { GalleryPhoto } from '@/services/galleryService';
 import { formatDuration, isVideoPhoto, photoDisplayName } from '@/lib/media';
 import { useSbsVideo } from '@/hooks/useSbsVideo';
+import { useVideoSource } from '@/hooks/useVideoSource';
 import { MAX_SEPARATION_STEPS, separationOffsetPx, useEyeSeparation } from '@/hooks/useEyeSeparation';
 import type { AlbumRecord } from '@/types/database';
 
@@ -216,14 +217,15 @@ export default function SmartViewer({
     alignment: storedAlignment,
     tier,
   });
-  const video = useSbsVideo({ src: isVideo ? photo.src : null, swapped: storedAlignment.swapped });
+  const videoSource = useVideoSource(galleryPhoto, isVideo);
+  const video = useSbsVideo({ src: videoSource.src, swapped: storedAlignment.swapped });
   const { togglePlay: toggleVideoPlay, toggleMute: toggleVideoMute } = video;
 
   // The viewer's own spacing between the eyes, kept on this device.
   const separation = useEyeSeparation();
   const separationPx = separationOffsetPx(separation.steps, containerSize.width / 2);
-  const isLoading = isVideo ? !video.ready && !video.error : imageLoading;
-  const error = isVideo ? video.error : imageError;
+  const error = isVideo ? videoSource.error ?? video.error : imageError;
+  const isLoading = isVideo ? !video.ready && !error : imageLoading;
 
   useEffect(() => {
     resetTransform();
@@ -542,7 +544,7 @@ export default function SmartViewer({
     <video
       key={photo.id}
       ref={video.videoRef}
-      src={photo.src}
+      src={videoSource.src ?? undefined}
       crossOrigin="anonymous"
       playsInline
       muted
@@ -555,7 +557,7 @@ export default function SmartViewer({
   );
 
   // Play / sound / position, bottom left, showing and hiding with the other controls.
-  const videoControls = isVideo && !video.error && (
+  const videoControls = isVideo && !error && (
     <>
       <button onClick={video.togglePlay} className={navButton} aria-label={video.playing ? 'Pause' : 'Play'}>
         {video.playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}

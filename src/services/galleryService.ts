@@ -27,6 +27,8 @@ export interface GalleryPhoto extends Photo {
   rightSrc?: string; // For Dropbox pairs
   created_at?: string;
   extension?: string; // File extension (lowercase, without dot) when available
+  /** A video in a live Dropbox folder: streamed from Dropbox, never through us. */
+  dropboxVideo?: { folderUrl: string; fileName: string };
   /** Live Dropbox: the grid preview is still being fetched. */
   thumbPending?: boolean;
 }
@@ -631,12 +633,16 @@ export async function fetchGalleryData(ownerId?: string): Promise<GalleryData> {
   return { events, albums, photos };
 }
 
-export async function fetchDropboxPhotos(folderUrl: string): Promise<DropboxFile[]> {
+export async function fetchDropboxPhotos(
+  folderUrl: string,
+  { includeVideos = false }: { includeVideos?: boolean } = {},
+): Promise<DropboxFile[]> {
   const { data, error } = await supabase.functions.invoke('list-dropbox-files', {
     region: FUNCTIONS_REGION,
     // Names only: grids use proxy thumbnails and the viewer fetches originals
     // by name, so the direct links (one metadata call per file) are unused.
-    body: { folderUrl, namesOnly: true },
+    // Album grids also ask for videos; cover pickers keep images only.
+    body: { folderUrl, namesOnly: true, includeVideos },
   });
   if (error) {
     throw new Error(error.message || 'Failed to fetch Dropbox files');
@@ -718,6 +724,98 @@ export async function fetchDropboxThumbnailBlob({
   if (error) throw error;
   if (!(data instanceof Blob)) throw new Error('Thumbnail proxy returned no image');
   return data;
+}
+
+/** The `{ error }` message a function answered with, and its HTTP status. */
+async function functionFailure(error: unknown): Promise<{ status: number | null; message: string }> {
+  if (error instanceof FunctionsHttpError) {
+    const response = error.context as Response;
+    try {
+      const body = await response.clone().json();
+      if (typeof body?.error === 'string') return { status: response.status, message: body.error };
+    } catch {
+      // Not JSON; fall through to the status.
+    }
+    return { status: response.status, message: `HTTP ${response.status}` };
+  }
+  return { status: null, message: error instanceof Error ? error.message : String(error) };
+}
+
+/**
+ * The cached poster of a video in a live Dropbox folder, or null when none
+ * has been made yet (the browser then makes one from the video itself).
+ */
+export async function fetchDropboxPosterBlob({
+  folderUrl,
+  fileName,
+  modified,
+}: {
+  folderUrl: string;
+  fileName: string;
+  modified?: string;
+}): Promise<Blob | null> {
+  const { data, error } = await supabase.functions.invoke('dropbox-file', {
+    region: FUNCTIONS_REGION,
+    body: { folderUrl, fileName, variant: 'thumbnail', modified },
+  });
+  if (error) {
+    const failure = await functionFailure(error);
+    if (failure.status === 404) return null;
+    throw new Error(failure.message);
+  }
+  return data instanceof Blob ? data : null;
+}
+
+/** Stream links already handed out, kept until shortly before they expire. */
+const streamLinks = new Map<string, { url: string; expiresAt: number }>();
+const STREAM_LINK_MARGIN_MS = 10 * 60 * 1000;
+
+/**
+ * A link the browser can play a Dropbox video from directly (range requests
+ * and CORS allowed, so seeking, zoom and pan all work). Dropbox mints these
+ * only for folders in the Dropbox account connected to the app.
+ */
+export async function fetchDropboxStreamUrl({ folderUrl, fileName }: { folderUrl: string; fileName: string }): Promise<string> {
+  const key = `${folderUrl}\n${fileName}`;
+  const known = streamLinks.get(key);
+  if (known && known.expiresAt - STREAM_LINK_MARGIN_MS > Date.now()) return known.url;
+
+  const { data, error } = await supabase.functions.invoke('video-links', {
+    region: FUNCTIONS_REGION,
+    body: { action: 'stream', folderUrl, fileName },
+  });
+  if (error) throw new Error((await functionFailure(error)).message);
+  if (!data?.url) throw new Error('No stream link was returned.');
+  streamLinks.set(key, { url: data.url, expiresAt: Number(data.expiresAt) || Date.now() + 60 * 60 * 1000 });
+  return data.url;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Stores a video's poster for everyone (the album's photographer only). */
+export async function saveDropboxPoster({
+  albumId,
+  fileName,
+  modified,
+  poster,
+}: {
+  albumId: string;
+  fileName: string;
+  modified?: string;
+  poster: Blob;
+}): Promise<void> {
+  const { error } = await supabase.functions.invoke('video-links', {
+    region: FUNCTIONS_REGION,
+    body: { action: 'savePoster', albumId, fileName, modified, poster: await blobToBase64(poster) },
+  });
+  if (error) throw new Error((await functionFailure(error)).message);
 }
 
 /** Runs `fn` over `items` at most `limit` at a time; one failure does not stop the rest. */

@@ -83,6 +83,7 @@ import { isPrivacyValid, type PendingPinChange, PrivacySettings } from '@/compon
 import { COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
+import { isVideoPath } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 
@@ -456,6 +457,7 @@ export default function EventAlbumManagement() {
   const { urls: dropboxThumbs, failed: dropboxThumbsFailed, settled: dropboxThumbsSettled } = useDropboxThumbnails(
     isDropboxAlbum ? selectedAlbum?.dropbox_folder_url : null,
     dropboxPhotos,
+    { posterAlbumId: selectedAlbum?.id },
   );
 
   const displayPhotos = useMemo(() => {
@@ -474,6 +476,8 @@ export default function EventAlbumManagement() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // Videos stream from Dropbox in the viewer; the tile shows their poster.
+        dropboxVideo: isVideoPath(file.name) ? { folderUrl: selectedAlbum!.dropbox_folder_url!, fileName: file.name } : undefined,
       }));
     }
     // Explicitly map properties to ensure type consistency and add isDropbox flag

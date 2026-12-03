@@ -34,7 +34,7 @@ export function useDropboxListing(
   useEffect(() => {
     if (!folderUrl) return;
     let cancelled = false;
-    fetchDropboxPhotos(folderUrl).then(
+    fetchDropboxPhotos(folderUrl, { includeVideos: true }).then(
       (files) => {
         if (!cancelled) setResult({ folderUrl, files, failed: false });
       },
