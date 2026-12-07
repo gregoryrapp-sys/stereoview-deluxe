@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AlbumRecord } from '@/types/database';
-import { albumDefaultCoverKey, resolveAlbumCover } from './galleryUtils';
+import { albumDefaultCoverKey, byTitle, resolveAlbumCover } from './galleryUtils';
 
 const liveAlbum = (over: Partial<AlbumRecord> = {}) =>
   ({
@@ -35,5 +35,18 @@ describe('resolveAlbumCover for live Dropbox albums', () => {
     const album = liveAlbum({ import_state: 'imported' });
     const photo = { id: 'p1', src: 'stored', alt: '' };
     expect(resolveAlbumCover(album, [photo], { [albumDefaultCoverKey('a1')]: { src: 'blob:first', name: 'f' } })?.src).toBe('stored');
+  });
+});
+
+describe('byTitle', () => {
+  it('sorts alphabetically, ignoring case, with numbers in natural order', () => {
+    const titles = ['storm King', 'Album 10', 'misc', 'Album 2', 'Dead show'].map((title) => ({ title }));
+    expect(byTitle(titles).map((t) => t.title)).toEqual(['Album 2', 'Album 10', 'Dead show', 'misc', 'storm King']);
+  });
+
+  it('leaves the original list as it was', () => {
+    const titles = [{ title: 'b' }, { title: 'a' }];
+    byTitle(titles);
+    expect(titles[0].title).toBe('b');
   });
 });

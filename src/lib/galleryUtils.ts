@@ -18,6 +18,11 @@ export const COLLECTION_SORT_OPTIONS = [
   { value: 'created_at_asc', label: 'Date Old-New' },
 ];
 
+/** Alphabetical by title, as people read it: case-insensitive, "Album 2" before "Album 10". */
+export function byTitle<T extends { title: string }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
+}
+
 export function getCoverPhoto(photos: GalleryPhoto[], coverPhotoId?: string | null): GalleryPhoto | null {
   return photos.find((photo) => photo.id === coverPhotoId) ?? photos[0] ?? null;
 }
