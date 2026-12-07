@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Cloud, FolderOpen, Images, Lock, Settings, User } from 'lucide-react';
 import StereoThumbnail from '@/components/StereoThumbnail';
 import CollectionDescription from '@/components/CollectionDescription';
@@ -23,6 +23,8 @@ import { COLLECTION_SORT_OPTIONS, getCoverPhoto } from '@/lib/galleryUtils';
 import { exitPhotoFullscreen } from '@/lib/fullscreen';
 import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
+import { QuickViewButton } from '@/components/QuickView';
+import { albumAlignment } from '@/lib/stereoAlign/types';
 
 export default function PublicProfile() {
   const { isAuthenticated } = useAuth();
@@ -217,8 +219,11 @@ export default function PublicProfile() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // The album's "camera writes right-eye first" setting, as for stored
+        // photos; without it a swapped Live album showed its eyes reversed.
+        alignment: albumAlignment(!!selectedAlbum?.lr_swapped_default),
       })),
-    [dropboxFiles, dropboxThumbs, dropboxThumbsFailed],
+    [dropboxFiles, dropboxThumbs, dropboxThumbsFailed, selectedAlbum?.lr_swapped_default],
   );
 
   // Management route for the object on screen (album, event, or the page).
@@ -303,16 +308,21 @@ export default function PublicProfile() {
     const only = singleAlbumOf(event.id, data?.albums ?? []);
     return only?.slug ? `/${profileSlug}/${event.slug}/${only.slug}` : `/${profileSlug}/${event.slug}`;
   };
-  // Its event page is then skipped, so the album page carries the event's
-  // description too.
-  const skippedEventDescription =
-    isAlbumPage && selectedEvent && singleAlbumOf(selectedEvent.id, data?.albums ?? []) ? selectedEvent.description : null;
+  // The event page is skipped entirely: the album page carries the event's
+  // description too, its breadcrumb names the event without linking back to
+  // it, and an old or shared link to the event page lands on the album.
+  const eventIsSkipped = !!selectedEvent && !!singleAlbumOf(selectedEvent.id, data?.albums ?? [])?.slug;
+  const skippedEventDescription = isAlbumPage && eventIsSkipped ? selectedEvent?.description : null;
+  const skipEventTo =
+    isEventPage && data && !accessPrompt && selectedEvent && eventIsSkipped ? eventHref(selectedEvent) : null;
 
   const profileLabel = data?.profile.display_name ?? data?.profile.slug ?? profileSlug;
   // The page on screen, as a visitor would open it: the photographer, an event, or an album.
   const pageShareUrl = data?.profile.slug
     ? `${window.location.origin}/${[data.profile.slug, selectedEvent?.slug, selectedAlbum?.slug].filter(Boolean).join('/')}`
     : null;
+
+  if (skipEventTo) return <Navigate to={skipEventTo} replace />;
 
   return (
     <div className="min-h-screen px-4 py-6">
@@ -325,7 +335,7 @@ export default function PublicProfile() {
             {selectedEvent && (
               <>
                 <span className="text-muted-foreground">/</span>
-                {selectedAlbum ? (
+                {selectedAlbum && !eventIsSkipped ? (
                   <Link to={`/${profileSlug}/${selectedEvent.slug}`} className="hover:underline">
                     {selectedEvent.title}
                   </Link>
@@ -363,6 +373,7 @@ export default function PublicProfile() {
                 <span className={cn(previewAsVisitor && 'font-medium')}>Visitor</span>
               </label>
             )}
+            <QuickViewButton />
             {pageShareUrl && (
               <ShareLinkButton url={pageShareUrl} what={selectedAlbum ? 'album' : selectedEvent ? 'event' : 'gallery'} />
             )}

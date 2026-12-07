@@ -80,11 +80,13 @@ import { toast } from '@/hooks/use-toast';
 import { ObjectCoverPickerDialog } from '@/components/ObjectCoverPickerDialog';
 
 import { isPrivacyValid, type PendingPinChange, PrivacySettings } from '@/components/PrivacySettings';
+import { readLastPlacement, writeLastPlacement } from '@/lib/lastPlacement';
 import { byTitle, COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
+import { albumAlignment } from '@/lib/stereoAlign/types';
 
 function CoverPreview({
   photo,
@@ -474,6 +476,8 @@ export default function EventAlbumManagement() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // The album's saved "camera writes right-eye first" setting, as for stored photos.
+        alignment: albumAlignment(!!selectedAlbum?.lr_swapped_default),
       }));
     }
     // Explicitly map properties to ensure type consistency and add isDropbox flag
@@ -567,11 +571,9 @@ export default function EventAlbumManagement() {
     );
   };
 
-  // Every stored photo can be selected; copying never touches covers. Only a
-  // cover the photographer CHOSE (saved on the album or event) cannot be
-  // moved away, or the album/event would point at a photo it no longer has.
-  // The default cover - the first photo when none was chosen - just moves:
-  // the next photo becomes the default.
+  // Every stored photo can be selected, including an album's only photo and
+  // its cover. Moving a cover the photographer CHOSE puts that album (or
+  // event) back on its default cover, the first photo it still holds.
   const selectablePhotoIds = useMemo(
     () => displayPhotos.filter((p) => !p.isDropbox).map((p) => p.id),
     [displayPhotos],
@@ -608,6 +610,18 @@ export default function EventAlbumManagement() {
 
   const openPlacementDialog = (mode: 'move' | 'copy') => {
     setPlacementMode(mode);
+    // Start from the last destination used: photos sorted one by one usually
+    // go to the same album. Skipped when that album is gone, is this album, or
+    // is no longer an upload album.
+    const last = readLastPlacement();
+    const lastAlbum = last && galleryData.albums.find((a) => a.id === last.albumId);
+    if (lastAlbum && lastAlbum.id !== selectedAlbum?.id && lastAlbum.source_type === 'upload') {
+      setMoveDestinationEventId(lastAlbum.event_id);
+      setMoveDestinationAlbumId(lastAlbum.id);
+    } else if (last && galleryData.events.some((e) => e.id === last.eventId)) {
+      setMoveDestinationEventId(last.eventId);
+      setMoveDestinationAlbumId(null);
+    }
     setIsMovePhotosDialogOpen(true);
   };
 
@@ -628,6 +642,7 @@ export default function EventAlbumManagement() {
         await movePhotos({ photoIds: selectedPhotoIds, destinationAlbumId: moveDestinationAlbumId });
         toast({ title: `Photos moved to ${destinationTitle}` });
       }
+      writeLastPlacement({ eventId: moveDestinationEventId, albumId: moveDestinationAlbumId });
       setIsMovePhotosDialogOpen(false);
       setSelectedPhotoIds([]); // Clear selection after move
       setMoveDestinationEventId(null);
@@ -677,8 +692,20 @@ export default function EventAlbumManagement() {
   });
 
 
+  // The forms are filled from the saved record when a different event or
+  // album opens. The same record arriving again (background photo
+  // preparation finishing reloads everything, as do Sync and Refresh) must
+  // not wipe what is being typed: with unsaved edits the form is left alone.
+  // Before this, a Description typed into an existing album with photos was
+  // cleared a few seconds later, when preparation finished.
+  const formDirtyRef = useRef(false);
+  const eventFormFor = useRef<string | null>(null);
+  const albumFormFor = useRef<string | null>(null);
+
   useEffect(() => {
     if (!selectedEvent) return;
+    if (eventFormFor.current === selectedEvent.id && formDirtyRef.current && !albumId) return;
+    eventFormFor.current = selectedEvent.id;
     setEventTitle(selectedEvent.title);
     setEventDescription(selectedEvent.description ?? '');
     setEventSlug(selectedEvent.slug);
@@ -688,10 +715,12 @@ export default function EventAlbumManagement() {
     setEventIsPublic(selectedEvent.is_public ?? true);
     setEventIsListed(selectedEvent.is_listed ?? true);
     setEventPasswordDirty(false);
-  }, [selectedEvent]);
+  }, [selectedEvent, albumId]);
 
   useEffect(() => {
     if (!selectedAlbum) return;
+    if (albumFormFor.current === selectedAlbum.id && formDirtyRef.current) return;
+    albumFormFor.current = selectedAlbum.id;
     const unnamed = isUnnamedNewAlbum(selectedAlbum);
     setAlbumTitle(unnamed ? '' : selectedAlbum.title);
     setAlbumDescription(selectedAlbum.description ?? '');
@@ -1032,6 +1061,7 @@ export default function EventAlbumManagement() {
               profile as ProfileSaved,
             )
           : false;
+  formDirtyRef.current = hasUnsavedChanges;
 
   // Up / Close / My Gallery / Public Site: with unsaved edits, ask first.
   const guardLeave = (to: string) => (event: React.MouseEvent) => {
@@ -1590,15 +1620,14 @@ export default function EventAlbumManagement() {
                     <Button
                       variant="secondary"
                       onClick={() => openPlacementDialog('move')}
-                      disabled={selectedPhotoIds.length === 0 || isSaving || selectedChosenCover}
-                      title={selectedChosenCover ? 'A chosen cover can be copied but not moved.' : undefined}
+                      disabled={selectedPhotoIds.length === 0 || isSaving}
                     >
                       Move Selected ({selectedPhotoIds.length})
                     </Button>
                   )}
                   {selectedAlbum.source_type === 'upload' && selectedChosenCover && (
                     <p className="basis-full text-xs text-muted-foreground">
-                      The selection includes the cover chosen for this album or event. It can be copied; to move it, choose a different cover first.
+                      The selection includes the cover chosen for this album or event. If you move it, the album or event shows its first remaining photo as cover until you choose another.
                     </p>
                   )}
                 </div>

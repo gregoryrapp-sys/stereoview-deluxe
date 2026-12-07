@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { Glasses, Loader2 } from 'lucide-react';
 import SmartViewer from '@/components/SmartViewer';
 import { toast } from '@/hooks/use-toast';
@@ -22,7 +23,37 @@ import type { GalleryPhoto } from '@/services/galleryService';
  * Pictures straight off a camera can be stored right-eye first, so the
  * viewer gets a Flip L/R control here; the choice is remembered on this
  * device for the next QuickView.
+ *
+ * The provider holds the file picker and the viewer; pages put a
+ * <QuickViewButton /> in their own header, so it sits in the page rather
+ * than floating over it.
  */
+
+interface QuickViewApi {
+  pick: () => void;
+  preparing: boolean;
+}
+
+const QuickViewContext = createContext<QuickViewApi | null>(null);
+
+/** The QuickView button, for a page's header row. */
+export function QuickViewButton({ className }: { className?: string }) {
+  const api = useContext(QuickViewContext);
+  if (!api) return null;
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      className={className ?? 'gap-2'}
+      onClick={api.pick}
+      disabled={api.preparing}
+      title="View side-by-side photos and videos from this device without uploading them"
+    >
+      {api.preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Glasses className="h-4 w-4" />}
+      {api.preparing ? 'Opening...' : 'QuickView'}
+    </Button>
+  );
+}
 
 const FLIP_STORAGE_KEY = 'quickview-flip-eyes';
 
@@ -51,7 +82,7 @@ interface LocalItem {
   storagePath: string;
 }
 
-export default function QuickView() {
+export default function QuickViewProvider({ children }: { children: ReactNode }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<LocalItem[]>([]);
@@ -134,8 +165,11 @@ export default function QuickView() {
     alignment: { dx: 0, dy: 0, swapped: flipped },
   })) as unknown as GalleryPhoto[];
 
+  const pick = useCallback(() => inputRef.current?.click(), []);
+
   return (
-    <>
+    <QuickViewContext.Provider value={{ pick, preparing }}>
+      {children}
       <input
         ref={inputRef}
         type="file"
@@ -144,19 +178,6 @@ export default function QuickView() {
         className="hidden"
         onChange={(event) => void openFiles(event.target.files)}
       />
-
-      {!isOpen && (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={preparing}
-          title="View side-by-side photos and videos from this device without uploading them"
-          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-40 flex items-center gap-2 rounded-full border border-border bg-background/90 px-4 py-2.5 text-sm font-medium text-foreground shadow-lg shadow-black/30 backdrop-blur-md transition-colors hover:bg-secondary disabled:opacity-70"
-        >
-          {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Glasses className="h-4 w-4" />}
-          {preparing ? 'Opening...' : 'QuickView'}
-        </button>
-      )}
 
       <div ref={containerRef} className={isOpen ? 'fixed inset-0 z-50 bg-black' : 'hidden'}>
         {isOpen && index !== null && (
@@ -176,6 +197,6 @@ export default function QuickView() {
           />
         )}
       </div>
-    </>
+    </QuickViewContext.Provider>
   );
 }

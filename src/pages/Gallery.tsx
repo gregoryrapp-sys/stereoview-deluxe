@@ -28,6 +28,8 @@ import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
+import { QuickViewButton } from '@/components/QuickView';
+import { albumAlignment } from '@/lib/stereoAlign/types';
 
 
 
@@ -134,10 +136,12 @@ export default function Gallery() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // The album's "camera writes right-eye first" setting, as for stored photos.
+        alignment: albumAlignment(!!selectedAlbum?.lr_swapped_default),
       }));
   }
   return galleryData.photos.filter((photo) => photo.albumId === selectedAlbumId);
-}, [isDropboxAlbum, dropboxPhotos, dropboxThumbs, dropboxThumbsFailed, galleryData.photos, selectedAlbumId, selectedEventId]);
+}, [isDropboxAlbum, dropboxPhotos, dropboxThumbs, dropboxThumbsFailed, galleryData.photos, selectedAlbumId, selectedEventId, selectedAlbum?.lr_swapped_default]);
 
   const sortedActivePhotos = usePhotoSort(activePhotos, photoSort);
 
@@ -252,7 +256,7 @@ export default function Gallery() {
 
   const handleSelectEvent = (eventId: string) => {
     setSelectedEventId(eventId);
-    // A single album opens directly; the breadcrumb still leads to the event.
+    // A single album opens directly, skipping the event level altogether.
     setSelectedAlbumId(singleAlbumOf(eventId, galleryData.albums)?.id ?? '');
     setSelectedPhotoIndex(null);
   };
@@ -290,6 +294,7 @@ export default function Gallery() {
             </Badge>
           )}
           
+          <QuickViewButton />
           <Button asChild  variant="secondary" className=" text:muted-foreground hover:text-foreground ">
             <Link to="/">
               <User className="h-5 w-5" />
@@ -339,12 +344,13 @@ export default function Gallery() {
                 </button>
               )}
               {selectedEvent && <span>/</span>}
-              {selectedEvent && selectedAlbum && (
+              {/* A single-album event has no page of its own: its name is not a link back to it. */}
+              {selectedEvent && selectedAlbum && !singleAlbumOf(selectedEvent.id, galleryData.albums) && (
                 <button type="button" onClick={() => setSelectedAlbumId('')} className="hover:text-foreground">
                   {selectedEvent.title}
                 </button>
               )}
-              {selectedEvent && !selectedAlbum && <span>{selectedEvent.title}</span>}
+              {selectedEvent && (!selectedAlbum || singleAlbumOf(selectedEvent.id, galleryData.albums)) && <span>{selectedEvent.title}</span>}
               {selectedAlbum && <span>/</span>}
               {selectedAlbum && <span>{selectedAlbum.title}</span>}
             </div>
