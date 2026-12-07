@@ -49,7 +49,7 @@ import AlbumUploadDialog from '@/components/AlbumUploadDialog';
 import DropboxSyncDialog from '@/components/DropboxSyncDialog';
 import { usePhotoPreparation } from '@/hooks/usePhotoPreparation';
 import { albumHasUnsavedChanges, eventHasUnsavedChanges, profileHasUnsavedChanges, type ProfileSaved } from '@/lib/unsavedChanges';
-import { isLiveDropboxAlbum } from '@/lib/albumSource';
+import { dropboxFolderLinkProblem, isLiveDropboxAlbum } from '@/lib/albumSource';
 import { isUnnamedNewAlbum, NEW_ALBUM_TITLE } from '@/lib/newAlbum';
 import { albumCountsByFile } from '@/lib/photoFiles';
 import { Button } from '@/components/ui/button';
@@ -1071,7 +1071,8 @@ export default function EventAlbumManagement() {
   };
   const saveCurrentLevel = (): Promise<boolean> =>
     albumId ? saveAlbum() : eventId ? saveEvent() : saveProfile();
-  const canSaveAlbum = !!albumTitle && !!albumSlug && !(albumSourceType === 'dropbox' && !albumDropboxUrl);
+  const albumDropboxLinkProblem = albumSourceType === 'dropbox' ? dropboxFolderLinkProblem(albumDropboxUrl) : null;
+  const canSaveAlbum = !!albumTitle && !!albumSlug && !albumDropboxLinkProblem;
   const canSaveCurrentLevel = albumId
     ? canSaveAlbum
     : eventId
@@ -1482,8 +1483,10 @@ export default function EventAlbumManagement() {
                       id="album-dropbox-url"
                       className="min-w-[16rem] flex-1"
                       value={albumDropboxUrl}
-                      onChange={(event) => setAlbumDropboxUrl(event.target.value)}
+                      onChange={(event) => setAlbumDropboxUrl(event.target.value.trim())}
                       placeholder="Paste a public Dropbox folder link"
+                      aria-invalid={!!albumDropboxUrl.trim() && !!albumDropboxLinkProblem}
+                      aria-describedby={albumDropboxUrl.trim() && albumDropboxLinkProblem ? 'album-dropbox-url-problem' : undefined}
                     />
                     <Button
                       type="button"
@@ -1496,6 +1499,11 @@ export default function EventAlbumManagement() {
                       {selectedAlbum.import_state === 'imported' ? 'Sync with Dropbox' : 'Import from Dropbox'}
                     </Button>
                   </div>
+                  {albumDropboxUrl.trim() && albumDropboxLinkProblem && (
+                    <p id="album-dropbox-url-problem" className="text-xs text-destructive">
+                      {albumDropboxLinkProblem}
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     {selectedAlbum.import_state === 'imported' && selectedAlbum.dropbox_last_synced_at
                       ? `Serving from the app · last synced ${new Date(selectedAlbum.dropbox_last_synced_at).toLocaleString()}`
