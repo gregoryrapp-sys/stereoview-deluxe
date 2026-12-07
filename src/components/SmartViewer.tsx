@@ -2,7 +2,9 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeftRight, ChevronLeft, ChevronRight, Loader2, Pause, Play, Share2, Volume2, VolumeX, X } from 'lucide-react';
 import type { Photo } from '@/data/photos';
 import { useStereoGestures } from '@/hooks/useStereoGestures';
-import { useProcessedImage, usePreloadImages } from '@/hooks/useProcessedImage';
+import { useProcessedImage, usePreloadImages, useStereoSource } from '@/hooks/useProcessedImage';
+import { EyeCanvas } from '@/components/EyeCanvas';
+import { computeEyeRects } from '@/lib/stereoAlign/geometry';
 import { useTransformSettle } from '@/hooks/useTransformSettle';
 import { useNaturalImageSize } from '@/hooks/useNaturalImageSize';
 import { eyeSizeFromThumb, eyeViewport, fitContain } from '@/lib/viewerGeometry';
@@ -10,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { deviceKind } from '@/lib/device';
 import RotatePhoneGraphic from '@/components/RotatePhoneGraphic';
 import { toast } from '@/hooks/use-toast';
-import { type EyeTier, resolveAlignment, ZOOM_TIER_MIN_SCALE } from '@/lib/imageProcessing';
+import { resolveAlignment } from '@/lib/imageProcessing';
 import type { GalleryPhoto } from '@/services/galleryService';
 import { formatDuration, isVideoPhoto, photoDisplayName } from '@/lib/media';
 import { useSbsVideo } from '@/hooks/useSbsVideo';
@@ -252,14 +254,24 @@ function StereoSmartViewer({
     resetTransform();
   }, [mode, resetTransform]);
 
-  // Pinched past the fit tier's headroom: ask for eyes at (up to) source
-  // resolution. The fit tier stays on screen until the sharper one arrives.
-  const tier: EyeTier = scale >= ZOOM_TIER_MIN_SCALE ? 'zoom' : 'fit';
-  const { leftUrl, rightUrl, isLoading: imageLoading, error: imageError, dimensions } = useProcessedImage(isVideo ? null : photo, album, {
+  // Screen-sized split eyes: the quick first picture (persisted, so a
+  // revisit is instant) and what Share sends. Once the decoded original is in
+  // memory the eyes are drawn from it instead (EyeCanvas), at every zoom, so
+  // zoomed detail is the camera's own rather than an enlarged copy.
+  const { leftUrl, rightUrl, isLoading: splitLoading, error: splitError, dimensions } = useProcessedImage(isVideo ? null : photo, album, {
     eyes,
     alignment: storedAlignment,
-    tier,
   });
+  const sourceImage = useStereoSource(isVideo ? null : galleryPhoto, album);
+  const sourceRects = useMemo(
+    () =>
+      sourceImage
+        ? computeEyeRects(Math.floor(sourceImage.naturalWidth / 2), sourceImage.naturalHeight, storedAlignment)
+        : null,
+    [sourceImage, storedAlignment],
+  );
+  const imageLoading = splitLoading && !sourceRects;
+  const imageError = sourceRects ? null : splitError;
   const videoSource = useVideoSource(galleryPhoto, isVideo);
   const video = useSbsVideo({ src: videoSource.src, swapped: storedAlignment.swapped });
   const { togglePlay: toggleVideoPlay, toggleMute: toggleVideoMute } = video;
@@ -326,9 +338,14 @@ function StereoSmartViewer({
   // alignment crop changes the final shape by a pixel or two at most.
   const thumbSrc = galleryPhoto.thumbSrc;
   const thumbSize = useNaturalImageSize(thumbSrc);
-  const eyeSource = (isVideo ? video.eyeSize : dimensions) ?? (thumbSize ? eyeSizeFromThumb(thumbSize.width, thumbSize.height) : null);
-  const viewport = eyeViewport(mode, containerSize.width, containerSize.height);
-  const stage = eyeSource ? fitContain(eyeSource.width, eyeSource.height, viewport.width, viewport.height) : null;
+  const eyeSource =
+    (isVideo ? video.eyeSize : sourceRects ? { width: sourceRects.cropW, height: sourceRects.cropH } : dimensions) ??
+    (thumbSize ? eyeSizeFromThumb(thumbSize.width, thumbSize.height) : null);
+  const viewportBox = eyeViewport(mode, containerSize.width, containerSize.height);
+  const fitted = eyeSource ? fitContain(eyeSource.width, eyeSource.height, viewportBox.width, viewportBox.height) : null;
+  // Stable objects, so the canvas eyes redraw on zoom and pan, not on every render.
+  const viewport = useMemo(() => viewportBox, [viewportBox.width, viewportBox.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stage = useMemo(() => fitted, [fitted?.width, fitted?.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reveal: the sharp eyes mount at opacity 0 over the placeholder and fade in
   // once BOTH have decoded (a pair appearing one eye at a time is unpleasant
@@ -499,6 +516,25 @@ function StereoSmartViewer({
   // is exact because the stage has the half-thumbnail's aspect.
   const renderEye = (eye: 'left' | 'right', url: string | null, transform: string, willChange: string) => {
     if (!stage) return null;
+    if (!isVideo && sourceImage && sourceRects) {
+      // Drawn from the original at the current zoom; see EyeCanvas.
+      return (
+        <EyeCanvas
+          image={sourceImage}
+          src={eye === 'left' ? sourceRects.left : sourceRects.right}
+          rotation={eye === 'right' ? sourceRects.rotation : 0}
+          alignScale={eye === 'right' ? sourceRects.scale : 1}
+          viewport={viewport}
+          stage={stage}
+          scale={scale}
+          translateX={translateX}
+          translateY={translateY}
+          moving={isTransforming}
+          className="block"
+          label={eye === 'left' ? `${photo.alt} (left)` : `${photo.alt} (right)`}
+        />
+      );
+    }
     const rightHalf = eye === 'right' ? !storedAlignment.swapped : storedAlignment.swapped;
     if (isVideo) {
       // The poster frame stays underneath until the first video frame is drawn.

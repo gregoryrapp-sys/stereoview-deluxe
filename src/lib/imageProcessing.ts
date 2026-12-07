@@ -291,28 +291,55 @@ async function toProcessed(split: SplitBlobs): Promise<ProcessedStereoImage> {
   return { leftUrl, rightUrl, width: split.width, height: split.height, alignment: split.alignment, sourceScale: split.sourceScale };
 }
 
-/** A few decoded originals, so a re-split (e.g. the zoom tier) does not re-download the photo. */
+/**
+ * A few decoded originals: the photo on screen and its two neighbours. The
+ * viewer draws its eyes straight from these at every zoom (see
+ * components/EyeCanvas), and a re-split reuses them instead of re-downloading.
+ */
 const sourceImageCache = new LruCache<HTMLImageElement>(3);
+/** Loads in flight, so the canvas and the fit split never download one photo twice. */
+const sourceImageLoads = new Map<string, Promise<HTMLImageElement>>();
+
+function sourceIdentity(photo: DropboxFile | GalleryPhoto): string {
+  return photoCacheKey(photo, 'both', IDENTITY_ALIGNMENT);
+}
+
+/** The decoded original if it is already in memory; never starts a load. */
+export function peekStereoSourceImage(photo: DropboxFile | GalleryPhoto): HTMLImageElement | null {
+  return sourceImageCache.get(sourceIdentity(photo)) ?? null;
+}
 
 /** The decoded side-by-side source for a photo. */
 export async function loadStereoSourceImage(
   photo: DropboxFile | GalleryPhoto,
   folderUrl?: string,
 ): Promise<HTMLImageElement> {
-  const identity = photoCacheKey(photo, 'both', IDENTITY_ALIGNMENT);
+  const identity = sourceIdentity(photo);
   const cached = sourceImageCache.get(identity);
   if (cached) return cached;
+  const pending = sourceImageLoads.get(identity);
+  if (pending) return pending;
 
-  const img = folderUrl
-    // Dropbox `?raw=1` links do not serve CORS headers, so the bytes come back
-    // through the edge-function proxy instead of straight into an <img>.
-    ? await loadImageFromBlob(
-        await fetchDropboxFileBlob({ folderUrl, fileName: dropboxFileName(photo) }),
-      )
-    : await loadImageFromUrl(photo.src);
-
-  sourceImageCache.set(identity, img);
-  return img;
+  const load = (async () => {
+    const img = folderUrl
+      // Dropbox `?raw=1` links do not serve CORS headers, so the bytes come back
+      // through the edge-function proxy instead of straight into an <img>.
+      ? await loadImageFromBlob(
+          await fetchDropboxFileBlob({ folderUrl, fileName: dropboxFileName(photo) }),
+        )
+      : await loadImageFromUrl(photo.src);
+    // Decode now, off the gesture path: the first drawImage of a 30+ MP photo
+    // would otherwise decode it synchronously, mid-pinch.
+    await img.decode?.().catch(() => undefined);
+    sourceImageCache.set(identity, img);
+    return img;
+  })();
+  sourceImageLoads.set(identity, load);
+  try {
+    return await load;
+  } finally {
+    sourceImageLoads.delete(identity);
+  }
 }
 
 async function processImage(
@@ -486,6 +513,8 @@ export async function preloadStereoImages(
       const file = files[cursor++];
       try {
         await splitStereoImage(file, folderUrl, eyes);
+        // The viewer draws from the original; have it decoded before the swipe.
+        await loadStereoSourceImage(file, folderUrl);
       } catch {
         // Preload failures are not user-facing.
       }

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   type EyeSelection,
   type EyeTier,
+  loadStereoSourceImage,
   peekProcessedImage,
+  peekStereoSourceImage,
   photoCacheKey,
   preloadStereoImages,
   type ProcessedStereoImage,
@@ -209,4 +211,48 @@ export function usePreloadImages(
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photosKey, folderUrl, eyes]);
+}
+
+/**
+ * The decoded full-resolution original of a photo, for the viewer's canvas
+ * eyes. Null while it loads (the fit eyes or thumbnail stand in meanwhile)
+ * and when it fails: the fit eyes then stay on screen, softer when zoomed but
+ * never blank. Keyed on the photo's stable identity, like useProcessedImage.
+ */
+export function useStereoSource(
+  photo: ProcessablePhoto | null,
+  album: SourceAlbum,
+): HTMLImageElement | null {
+  const folderUrl = dropboxFolderUrl(album);
+  const key = photo ? photoCacheKey(photo, 'both') : null;
+  const photoRef = useRef(photo);
+  photoRef.current = photo;
+  const [image, setImage] = useState<{ key: string; img: HTMLImageElement } | null>(() => {
+    const hit = photo && key ? peekStereoSourceImage(photo) : null;
+    return hit && key ? { key, img: hit } : null;
+  });
+
+  useEffect(() => {
+    const current = photoRef.current;
+    if (!current || !key) return;
+    const hit = peekStereoSourceImage(current);
+    if (hit) {
+      setImage({ key, img: hit });
+      return;
+    }
+    let cancelled = false;
+    loadStereoSourceImage(current, folderUrl)
+      .then((img) => {
+        if (!cancelled) setImage({ key, img });
+      })
+      .catch(() => {
+        // Not user-facing: the fit split reports load errors for the same file.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, folderUrl]);
+
+  // A stale image from the previous photo is never returned.
+  return image && image.key === key ? image.img : null;
 }

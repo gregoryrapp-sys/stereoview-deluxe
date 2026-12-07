@@ -12,7 +12,7 @@ interface TouchPoint {
 }
 
 const MIN_SCALE = 0.5;
-const MAX_SCALE = 5;
+const MAX_SCALE = 10;
 const DOUBLE_TAP_ZOOM = 2.5;
 const DEFAULT_SCALE = 1;
 const SCALE_EPSILON = 0.01;
