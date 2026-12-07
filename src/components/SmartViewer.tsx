@@ -15,6 +15,8 @@ import type { GalleryPhoto } from '@/services/galleryService';
 import { formatDuration, isVideoPhoto, photoDisplayName } from '@/lib/media';
 import { useSbsVideo } from '@/hooks/useSbsVideo';
 import { MAX_SEPARATION_STEPS, separationOffsetPx, useEyeSeparation } from '@/hooks/useEyeSeparation';
+import { EyesIcon } from '@/components/EyesIcon';
+import { useAlbumFlip } from '@/hooks/useAlbumFlip';
 import type { AlbumRecord } from '@/types/database';
 
 interface SmartViewerProps {
@@ -22,7 +24,7 @@ interface SmartViewerProps {
   photos: Photo[];
   photoIndex: number;
   album:
-    | (Pick<AlbumRecord, 'source_type' | 'dropbox_folder_url'> & { import_state?: AlbumRecord['import_state'] })
+    | (Pick<AlbumRecord, 'source_type' | 'dropbox_folder_url'> & { id?: string; import_state?: AlbumRecord['import_state'] })
     | null;
   onClose: () => void;
   onPrevious: () => void;
@@ -34,7 +36,7 @@ interface SmartViewerProps {
    * sends the picture itself; a video has nothing to share (no page to link).
    */
   local?: boolean;
-  /** Shows a Flip L/R control (QuickView): exchange which half is the left eye. */
+  /** QuickView: the viewer's Flip L/R state lives with the caller. Albums keep their own per device. */
   onFlipEyes?: () => void;
   eyesFlipped?: boolean;
 }
@@ -77,10 +79,20 @@ export default function SmartViewer({
   const [interaction, setInteraction] = useState(0);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
 
-  // Halves are shown as stored, exchanged only for albums whose camera writes
-  // right-eye first. There is no per-photo alignment.
-  const storedAlignment = resolveAlignment(photo);
   const galleryPhoto = photo as GalleryPhoto;
+  // Halves are shown as stored, exchanged for albums whose camera writes
+  // right-eye first. There is no per-photo alignment. Flip L/R (top left)
+  // exchanges them once more: QuickView owns that state; in an album it is
+  // this device's choice for the album.
+  const albumFlip = useAlbumFlip(onFlipEyes ? null : (album?.id ?? galleryPhoto.albumId ?? null));
+  const flipEyes = onFlipEyes ?? albumFlip.toggle;
+  const viewerFlipped = onFlipEyes ? eyesFlipped : albumFlip.flipped;
+  const baseAlignment = resolveAlignment(photo);
+  const swapped = onFlipEyes ? baseAlignment.swapped : baseAlignment.swapped !== albumFlip.flipped;
+  const storedAlignment = useMemo(
+    () => (swapped === baseAlignment.swapped ? baseAlignment : { ...baseAlignment, swapped }),
+    [baseAlignment, swapped],
+  );
   // A side-by-side video plays into the same two eye stages a photo is split
   // into (see useSbsVideo), so zoom, pan and swipe behave identically.
   const isVideo = isVideoPhoto(galleryPhoto);
@@ -391,22 +403,23 @@ export default function SmartViewer({
   // control, pinches, pans, swipes and double taps never flip them.
   const controlVisibility = showControls ? 'opacity-100' : 'pointer-events-none opacity-0';
   const roundButton = 'rounded-full bg-white/20 p-3 text-white backdrop-blur-sm transition-opacity duration-200';
-  // Flip L/R, top centre (QuickView only): pictures straight off a camera
-  // can be stored either way round.
-  const flipButton = onFlipEyes && (
+  // Flip L/R, top left under Share, clear of the picture's middle: exchanges
+  // which half is the left eye. Lit while flipped.
+  const flipButton = (
     <button
-      onClick={(e) => { e.stopPropagation(); onFlipEyes(); }}
+      onClick={(e) => { e.stopPropagation(); flipEyes(); }}
       data-viewer-control
-      aria-pressed={eyesFlipped}
+      aria-pressed={viewerFlipped}
       className={cn(
-        'absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-4 py-3 text-sm font-medium text-white backdrop-blur-sm transition-opacity duration-200',
-        eyesFlipped ? 'bg-sky-500/70' : 'bg-white/20',
+        'absolute left-4 top-[4.75rem]',
+        roundButton,
+        viewerFlipped && 'bg-sky-500/70',
         controlVisibility,
       )}
       aria-label="Flip left and right"
+      title={viewerFlipped ? 'Left and right flipped. Tap to undo' : 'Flip left and right'}
     >
-      <ArrowLeftRight className="h-5 w-5" />
-      {eyesFlipped ? 'R | L' : 'L | R'}
+      <ArrowLeftRight className="h-6 w-6" />
     </button>
   );
 
@@ -582,45 +595,41 @@ export default function SmartViewer({
     </>
   );
 
-  // Eye separation, stereo only (portrait shows one eye): "> | <" brings the
-  // two pictures toward the centre line, "< | >" moves them apart; the number
-  // between them is the current setting, and tapping it returns to 0.
-  const separationLabel = separation.steps > 0 ? `+${separation.steps}` : String(separation.steps);
+  // Eye separation, stereo only (portrait shows one eye). The first button
+  // (eyes turned inward) brings the two pictures toward the centre line, the
+  // second (eyes turned outward) moves them apart. The number between them
+  // reads negative for closer and positive for farther, as the photographer
+  // asked; tapping it returns to 0. (Stored steps count the other way.)
+  const separationValue = -separation.steps;
+  const separationLabel = separationValue > 0 ? `+${separationValue}` : String(separationValue);
+  const eyesButton = cn(navButton, 'w-auto px-2 disabled:opacity-40');
   const separationControls = mode === 'stereo' && (
     <div className="flex shrink-0 items-center gap-1">
       <button
         onClick={separation.closer}
         disabled={separation.steps >= MAX_SEPARATION_STEPS}
-        className={navButton}
+        className={eyesButton}
         aria-label="Move the pictures closer together"
-        title="Move the pictures closer together"
+        title="Closer together (−)"
       >
-        <span className="flex items-center" aria-hidden>
-          <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-          <span className="h-4 w-0.5 rounded bg-white/60" />
-          <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
-        </span>
+        <EyesIcon direction="in" className="h-7 w-[4.25rem]" />
       </button>
       <button
         onClick={separation.reset}
         className="min-w-[2.25rem] rounded-full px-1 py-2 text-center text-xs font-medium tabular-nums text-white/80 drop-shadow"
         aria-label={`Picture spacing ${separationLabel}. Tap to reset`}
-        title="Picture spacing. Tap to reset"
+        title="Picture spacing: negative is closer, positive is farther. Tap to reset"
       >
         {separationLabel}
       </button>
       <button
         onClick={separation.farther}
         disabled={separation.steps <= -MAX_SEPARATION_STEPS}
-        className={navButton}
+        className={eyesButton}
         aria-label="Move the pictures farther apart"
-        title="Move the pictures farther apart"
+        title="Farther apart (+)"
       >
-        <span className="flex items-center" aria-hidden>
-          <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span className="h-4 w-0.5 rounded bg-white/60" />
-          <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-        </span>
+        <EyesIcon direction="out" className="h-7 w-[4.25rem]" />
       </button>
     </div>
   );
@@ -674,7 +683,6 @@ export default function SmartViewer({
   // at the top between Share and Close, and only while the controls show.
   // In side-by-side it is drawn once per eye, at the same spot in each half,
   // so in a headset it fuses into one label instead of straddling the seam.
-  // QuickView's Flip L/R owns the top centre, so there it sits just below.
   const captionName = photoDisplayName(photo.alt);
   const counter = photos.length > 1 ? `${photoIndex + 1} / ${photos.length}` : null;
   const captionPill = (
@@ -683,7 +691,8 @@ export default function SmartViewer({
       {counter && <span className="shrink-0 tabular-nums text-white/60">{counter}</span>}
     </span>
   );
-  const captionTop = onFlipEyes ? 'top-[4.75rem]' : 'top-[1.625rem]';
+  // Close to the top edge, above the round buttons' centre line.
+  const captionTop = 'top-2';
   const caption = (captionName || counter) && (
     mode === 'stereo' ? (
       <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 flex transition-opacity duration-200', captionTop, controlVisibility)}>

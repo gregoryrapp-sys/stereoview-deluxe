@@ -25,3 +25,31 @@ export function isImportedDropboxAlbum(
 ): boolean {
   return !!album && album.source_type === 'dropbox' && album.import_state === 'imported';
 }
+
+/**
+ * Why a pasted Dropbox link can't be an album's folder, or null when it can.
+ *
+ * The folder is listed through Dropbox's shared-link API, which needs a
+ * public *folder* link (`/scl/fo/…`, or the older `/sh/…`). A folder name,
+ * a path, or a link to a single file saves fine but lists nothing, and the
+ * album then shows "Photos could not be listed" to every visitor.
+ */
+export function dropboxFolderLinkProblem(input: string): string | null {
+  const text = input.trim();
+  if (!text) return 'Paste the Dropbox folder link.';
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return 'This is not a link. In Dropbox, open the folder, choose Share → Copy link, and paste it here.';
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:' || (host !== 'dropbox.com' && host !== 'www.dropbox.com')) {
+    return 'This is not a Dropbox link. In Dropbox, open the folder, choose Share → Copy link, and paste it here.';
+  }
+  if (/^\/(scl\/fo|sh)\//.test(url.pathname)) return null;
+  if (/^\/(scl\/fi|s)\//.test(url.pathname)) {
+    return 'This links to a single file. Share the folder that holds the photos instead.';
+  }
+  return 'This Dropbox link is not a shared folder link. In Dropbox, open the folder, choose Share → Copy link, and paste it here.';
+}
