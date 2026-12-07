@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AlbumRecord, EventRecord } from '@/types/database';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import { fetchDropboxFolderCover, fetchDropboxThumbnailBlob } from '@/services/galleryService';
-import type { DropboxCoverMap } from '@/lib/galleryUtils';
+import { albumDefaultCoverKey, type DropboxCoverMap } from '@/lib/galleryUtils';
 
 const errorMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
@@ -105,6 +105,54 @@ export function useDropboxCovers(
     };
 
     fetchCovers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [albumCoverSources, dropboxCoverUrls]);
+
+  // Live albums with no chosen cover show their folder's first photo: one
+  // listing to learn its name, then the cached thumbnail. Only the albums on
+  // screen (`albumCoverSources`), so a page costs two calls per album shown.
+  useEffect(() => {
+    if (!albumCoverSources || albumCoverSources.length === 0) return;
+
+    const albumsToFindCoversFor = albumCoverSources.filter(
+      (album) =>
+        isLiveDropboxAlbum(album) &&
+        !album.dropbox_cover_image_name &&
+        album.dropbox_folder_url &&
+        !dropboxCoverUrls[albumDefaultCoverKey(album.id)] &&
+        claim(albumDefaultCoverKey(album.id)),
+    );
+
+    if (albumsToFindCoversFor.length === 0) return;
+
+    const fetchDefaultCovers = async () => {
+      const results = await Promise.allSettled(
+        albumsToFindCoversFor.map(async (album) => {
+          const first = await fetchDropboxFolderCover(album.dropbox_folder_url!);
+          if (!first) return null;
+          return {
+            key: albumDefaultCoverKey(album.id),
+            src: await coverUrl(album.dropbox_folder_url!, first.name),
+            name: first.name,
+          };
+        }),
+      );
+
+      const newCoverUrls: DropboxCoverMap = {};
+      results.forEach((result) => {
+        if (result.status === 'fulfilled' && result.value) {
+          newCoverUrls[result.value.key] = { src: result.value.src, name: result.value.name };
+        } else if (result.status === 'rejected') {
+          console.warn('Dropbox album cover unavailable, showing placeholder:', errorMessage(result.reason));
+        }
+      });
+
+      if (Object.keys(newCoverUrls).length > 0) {
+        setDropboxCoverUrls((prev) => ({ ...prev, ...newCoverUrls }));
+      }
+    };
+
+    fetchDefaultCovers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [albumCoverSources, dropboxCoverUrls]);
 

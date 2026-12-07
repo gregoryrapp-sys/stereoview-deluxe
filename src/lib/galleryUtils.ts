@@ -4,6 +4,13 @@ import { isLiveDropboxAlbum } from '@/lib/albumSource';
 
 export type DropboxCoverMap = Record<string, { src: string; name: string }>;
 
+/**
+ * Where a live Dropbox album with no chosen cover keeps its stand-in (the
+ * folder's first photo). Apart from `album.id`, which holds the chosen
+ * cover, so the album settings never mistake the stand-in for a choice.
+ */
+export const albumDefaultCoverKey = (albumId: string) => `album-default:${albumId}`;
+
 export const COLLECTION_SORT_OPTIONS = [
   { value: 'title_asc', label: 'Name A-Z' },
   { value: 'title_desc', label: 'Name Z-A' },
@@ -65,6 +72,19 @@ export function resolveAlbumCover(
       };
     }
     return null;
+  }
+  if (isLiveDropboxAlbum(album)) {
+    // No cover chosen: the folder's first photo, as events already do.
+    const defaultCover = dropboxCoverUrls[albumDefaultCoverKey(album.id)];
+    if (defaultCover) {
+      return {
+        id: `album-cover-${album.id}`,
+        src: defaultCover.src,
+        alt: defaultCover.name,
+        albumId: album.id,
+        eventId: album.event_id,
+      };
+    }
   }
   return getCoverPhoto(albumPhotos, album.cover_photo_id);
 }
