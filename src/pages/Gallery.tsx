@@ -175,9 +175,10 @@ export default function Gallery() {
     return counts;
   }, [galleryData.photos, galleryData.albums, selectedAlbumId, dropboxPhotos, dropboxStatus]);
 
-  const handleCloseViewer = useCallback(async () => {
-    // Exit fullscreen first
-    await exitPhotoFullscreen();
+  // Close at once; leaving fullscreen is started alongside rather than awaited,
+  // so a slow or stalled exit can never leave the X looking dead.
+  const handleCloseViewer = useCallback(() => {
+    void exitPhotoFullscreen();
     setSelectedPhotoIndex(null);
   }, []);
 

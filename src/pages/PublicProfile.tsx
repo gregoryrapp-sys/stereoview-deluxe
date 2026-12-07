@@ -303,8 +303,9 @@ export default function PublicProfile() {
     setSelectedPhotoIndex(index);
   }, [linkedPhotoId, sortedActivePhotos]);
 
-  const handleCloseViewer = useCallback(async () => {
-    await exitPhotoFullscreen();
+  // Close at once; the fullscreen exit is not awaited (see Gallery).
+  const handleCloseViewer = useCallback(() => {
+    void exitPhotoFullscreen();
     setSelectedPhotoIndex(null);
     if (searchParams.has('photo')) {
       const next = new URLSearchParams(searchParams);
