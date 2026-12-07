@@ -51,7 +51,7 @@ import AddVideoLinksDialog from '@/components/AddVideoLinksDialog';
 import DropboxSyncDialog from '@/components/DropboxSyncDialog';
 import { usePhotoPreparation } from '@/hooks/usePhotoPreparation';
 import { albumHasUnsavedChanges, eventHasUnsavedChanges, profileHasUnsavedChanges, type ProfileSaved } from '@/lib/unsavedChanges';
-import { isLiveDropboxAlbum } from '@/lib/albumSource';
+import { dropboxFolderLinkProblem, isLiveDropboxAlbum } from '@/lib/albumSource';
 import { isUnnamedNewAlbum, NEW_ALBUM_TITLE } from '@/lib/newAlbum';
 import { albumCountsByFile } from '@/lib/photoFiles';
 import { Button } from '@/components/ui/button';
@@ -82,12 +82,14 @@ import { toast } from '@/hooks/use-toast';
 import { ObjectCoverPickerDialog } from '@/components/ObjectCoverPickerDialog';
 
 import { isPrivacyValid, type PendingPinChange, PrivacySettings } from '@/components/PrivacySettings';
-import { COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
+import { readLastPlacement, writeLastPlacement } from '@/lib/lastPlacement';
+import { byTitle, COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
+import { albumAlignment } from '@/lib/stereoAlign/types';
 
 function CoverPreview({
   photo,
@@ -481,6 +483,8 @@ export default function EventAlbumManagement() {
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
         // Videos stream from Dropbox in the viewer; the tile shows their poster.
         dropboxVideo: isVideoPath(file.name) ? { folderUrl: selectedAlbum!.dropbox_folder_url!, fileName: file.name } : undefined,
+        // The album's saved "camera writes right-eye first" setting, as for stored photos.
+        alignment: albumAlignment(!!selectedAlbum?.lr_swapped_default),
       }));
     }
     // Explicitly map properties to ensure type consistency and add isDropbox flag
@@ -566,15 +570,6 @@ export default function EventAlbumManagement() {
     return getCoverPhoto(albumPhotos, albumCoverPhotoId);
   }, [selectedAlbum, albumDropboxCoverImageName, albumCoverPhotoId, displayPhotos, albumPhotos]);
   
-  const parentEventCover = useMemo(() => {
-    if (!selectedAlbumEvent) return null;
-    // We only care about uploaded photos for this check
-    if (selectedAlbumEvent.dropbox_cover_album_id) return null;
-
-    const eventPhotos = photosByEvent[selectedAlbumEvent.id] ?? [];
-    // Check against the saved cover_photo_id from the database record
-    return getCoverPhoto(eventPhotos, selectedAlbumEvent.cover_photo_id);
-  }, [selectedAlbumEvent, photosByEvent]);
 
 
   const handleToggleSelectPhoto = (photoId: string) => {
@@ -583,14 +578,18 @@ export default function EventAlbumManagement() {
     );
   };
 
-  const selectablePhotoIds = useMemo(() => {
-    const albumCoverId = albumCover?.id;
-    const eventCoverId = parentEventCover?.id;
-
-    return displayPhotos
-      .filter(p => !p.isDropbox && p.id !== albumCoverId && p.id !== eventCoverId)
-      .map(p => p.id);
-  }, [displayPhotos, albumCover, parentEventCover]);
+  // Every stored photo can be selected, including an album's only photo and
+  // its cover. Moving a cover the photographer CHOSE puts that album (or
+  // event) back on its default cover, the first photo it still holds.
+  const selectablePhotoIds = useMemo(
+    () => displayPhotos.filter((p) => !p.isDropbox).map((p) => p.id),
+    [displayPhotos],
+  );
+  const chosenCoverIds = useMemo(
+    () => new Set([selectedAlbum?.cover_photo_id, selectedAlbumEvent?.cover_photo_id].filter(Boolean) as string[]),
+    [selectedAlbum?.cover_photo_id, selectedAlbumEvent?.cover_photo_id],
+  );
+  const selectedChosenCover = selectedPhotoIds.some((id) => chosenCoverIds.has(id));
 
   const handleSelectAllPhotos = () => {
     // Check if every selectable photo is already in the selected list
@@ -609,13 +608,27 @@ export default function EventAlbumManagement() {
 
   const moveDestinationAlbums = useMemo(() => {
     if (!moveDestinationEventId) return [];
-    return galleryData.albums.filter(
-      (a) => a.event_id === moveDestinationEventId && a.id !== selectedAlbum?.id && a.source_type === 'upload'
+    return byTitle(
+      galleryData.albums.filter(
+        (a) => a.event_id === moveDestinationEventId && a.id !== selectedAlbum?.id && a.source_type === 'upload',
+      ),
     );
   }, [moveDestinationEventId, galleryData.albums, selectedAlbum]);
 
   const openPlacementDialog = (mode: 'move' | 'copy') => {
     setPlacementMode(mode);
+    // Start from the last destination used: photos sorted one by one usually
+    // go to the same album. Skipped when that album is gone, is this album, or
+    // is no longer an upload album.
+    const last = readLastPlacement();
+    const lastAlbum = last && galleryData.albums.find((a) => a.id === last.albumId);
+    if (lastAlbum && lastAlbum.id !== selectedAlbum?.id && lastAlbum.source_type === 'upload') {
+      setMoveDestinationEventId(lastAlbum.event_id);
+      setMoveDestinationAlbumId(lastAlbum.id);
+    } else if (last && galleryData.events.some((e) => e.id === last.eventId)) {
+      setMoveDestinationEventId(last.eventId);
+      setMoveDestinationAlbumId(null);
+    }
     setIsMovePhotosDialogOpen(true);
   };
 
@@ -636,6 +649,7 @@ export default function EventAlbumManagement() {
         await movePhotos({ photoIds: selectedPhotoIds, destinationAlbumId: moveDestinationAlbumId });
         toast({ title: `Photos moved to ${destinationTitle}` });
       }
+      writeLastPlacement({ eventId: moveDestinationEventId, albumId: moveDestinationAlbumId });
       setIsMovePhotosDialogOpen(false);
       setSelectedPhotoIds([]); // Clear selection after move
       setMoveDestinationEventId(null);
@@ -685,8 +699,20 @@ export default function EventAlbumManagement() {
   });
 
 
+  // The forms are filled from the saved record when a different event or
+  // album opens. The same record arriving again (background photo
+  // preparation finishing reloads everything, as do Sync and Refresh) must
+  // not wipe what is being typed: with unsaved edits the form is left alone.
+  // Before this, a Description typed into an existing album with photos was
+  // cleared a few seconds later, when preparation finished.
+  const formDirtyRef = useRef(false);
+  const eventFormFor = useRef<string | null>(null);
+  const albumFormFor = useRef<string | null>(null);
+
   useEffect(() => {
     if (!selectedEvent) return;
+    if (eventFormFor.current === selectedEvent.id && formDirtyRef.current && !albumId) return;
+    eventFormFor.current = selectedEvent.id;
     setEventTitle(selectedEvent.title);
     setEventDescription(selectedEvent.description ?? '');
     setEventSlug(selectedEvent.slug);
@@ -696,10 +722,12 @@ export default function EventAlbumManagement() {
     setEventIsPublic(selectedEvent.is_public ?? true);
     setEventIsListed(selectedEvent.is_listed ?? true);
     setEventPasswordDirty(false);
-  }, [selectedEvent]);
+  }, [selectedEvent, albumId]);
 
   useEffect(() => {
     if (!selectedAlbum) return;
+    if (albumFormFor.current === selectedAlbum.id && formDirtyRef.current) return;
+    albumFormFor.current = selectedAlbum.id;
     const unnamed = isUnnamedNewAlbum(selectedAlbum);
     setAlbumTitle(unnamed ? '' : selectedAlbum.title);
     setAlbumDescription(selectedAlbum.description ?? '');
@@ -1040,6 +1068,7 @@ export default function EventAlbumManagement() {
               profile as ProfileSaved,
             )
           : false;
+  formDirtyRef.current = hasUnsavedChanges;
 
   // Up / Close / My Gallery / Public Site: with unsaved edits, ask first.
   const guardLeave = (to: string) => (event: React.MouseEvent) => {
@@ -1049,7 +1078,8 @@ export default function EventAlbumManagement() {
   };
   const saveCurrentLevel = (): Promise<boolean> =>
     albumId ? saveAlbum() : eventId ? saveEvent() : saveProfile();
-  const canSaveAlbum = !!albumTitle && !!albumSlug && !(albumSourceType === 'dropbox' && !albumDropboxUrl);
+  const albumDropboxLinkProblem = albumSourceType === 'dropbox' ? dropboxFolderLinkProblem(albumDropboxUrl) : null;
+  const canSaveAlbum = !!albumTitle && !!albumSlug && !albumDropboxLinkProblem;
   const canSaveCurrentLevel = albumId
     ? canSaveAlbum
     : eventId
@@ -1460,8 +1490,10 @@ export default function EventAlbumManagement() {
                       id="album-dropbox-url"
                       className="min-w-[16rem] flex-1"
                       value={albumDropboxUrl}
-                      onChange={(event) => setAlbumDropboxUrl(event.target.value)}
+                      onChange={(event) => setAlbumDropboxUrl(event.target.value.trim())}
                       placeholder="Paste a public Dropbox folder link"
+                      aria-invalid={!!albumDropboxUrl.trim() && !!albumDropboxLinkProblem}
+                      aria-describedby={albumDropboxUrl.trim() && albumDropboxLinkProblem ? 'album-dropbox-url-problem' : undefined}
                     />
                     <Button
                       type="button"
@@ -1474,6 +1506,11 @@ export default function EventAlbumManagement() {
                       {selectedAlbum.import_state === 'imported' ? 'Sync with Dropbox' : 'Import from Dropbox'}
                     </Button>
                   </div>
+                  {albumDropboxUrl.trim() && albumDropboxLinkProblem && (
+                    <p id="album-dropbox-url-problem" className="text-xs text-destructive">
+                      {albumDropboxLinkProblem}
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     {selectedAlbum.import_state === 'imported' && selectedAlbum.dropbox_last_synced_at
                       ? `Serving from the app · last synced ${new Date(selectedAlbum.dropbox_last_synced_at).toLocaleString()}`
@@ -1616,6 +1653,11 @@ export default function EventAlbumManagement() {
                       Move Selected ({selectedPhotoIds.length})
                     </Button>
                   )}
+                  {selectedAlbum.source_type === 'upload' && selectedChosenCover && (
+                    <p className="basis-full text-xs text-muted-foreground">
+                      The selection includes the cover chosen for this album or event. If you move it, the album or event shows its first remaining photo as cover until you choose another.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -1646,9 +1688,6 @@ export default function EventAlbumManagement() {
                     ? photo.alt === albumDropboxCoverImageName
                     : photo.id === albumCoverPhotoId;
                   const isSelectedForMove = selectedPhotoIds.includes(photo.id);
-                  const isUnmovableCover =
-                    !photo.isDropbox &&
-                    (photo.id === albumCover?.id || photo.id === parentEventCover?.id);
                   return (
                     <div key={photo.id} className="relative">
                       <Card
@@ -1700,10 +1739,9 @@ export default function EventAlbumManagement() {
                           <Checkbox
                             id={`select-${photo.id}`}
                             checked={isSelectedForMove}
-                            onCheckedChange={() => !isUnmovableCover && handleToggleSelectPhoto(photo.id)}
+                            onCheckedChange={() => handleToggleSelectPhoto(photo.id)}
                             className="h-5 w-5 rounded-full border-white bg-black/30 data-[state=checked]:bg-blue-600 data-[state=checked]:text-white"
-                            disabled={isUnmovableCover}
-                            title={isUnmovableCover ? 'This photo is a cover image and cannot be moved.' : 'Select photo'}
+                            title="Select photo"
                           />
                         </div>
                       )}
@@ -1816,7 +1854,7 @@ export default function EventAlbumManagement() {
                   <SelectValue placeholder="Select an event" />
                 </SelectTrigger>
                 <SelectContent>
-                  {galleryData.events.map((event) => (
+                  {byTitle(galleryData.events).map((event) => (
                     <SelectItem key={event.id} value={event.id}>
                       {event.title}
                     </SelectItem>

@@ -1796,6 +1796,24 @@ export async function movePhotos({
   const photos = (photoRows ?? []) as Pick<PhotoRecord, 'id' | 'storage_path' | 'thumb_path'>[];
   if (photos.length === 0) return;
 
+  // A cover chosen for the album (or event) the photos leave would point
+  // outside it after the move: those albums and events go back to their
+  // default cover, the first photo they still hold. A one-photo album whose
+  // only photo is its cover can then be emptied like any other.
+  const movingIds = photos.map((photo) => photo.id);
+  const { error: albumCoverError } = await supabase
+    .from('albums')
+    .update({ cover_photo_id: null } as never)
+    .in('cover_photo_id', movingIds)
+    .neq('id', destinationAlbumId);
+  if (albumCoverError) throw new Error(`Could not release the album cover: ${albumCoverError.message}`);
+  const { error: eventCoverError } = await supabase
+    .from('events')
+    .update({ cover_photo_id: null } as never)
+    .in('cover_photo_id', movingIds)
+    .neq('id', destinationEventId);
+  if (eventCoverError) throw new Error(`Could not release the event cover: ${eventCoverError.message}`);
+
   const paths = photos.map((photo) => photo.storage_path);
   const useCounts = await fileUseCounts(paths);
   // A video kept elsewhere keeps playing from there in its new album.
