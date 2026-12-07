@@ -53,6 +53,11 @@ export interface SyncPlanOptions {
   /** Dropbox's thumbnail endpoint only serves sources up to this size. */
   thumbnailMaxBytes: number;
   imageExtensions: string[];
+  /**
+   * Videos are imported as a row that streams the file from Dropbox: only a
+   * poster is stored, so they are never downloaded and no size limit applies.
+   */
+  videoExtensions: string[];
 }
 
 export type SkipReason = "not_image" | "too_large" | "no_id" | "duplicate_id";
@@ -109,11 +114,17 @@ export const DEFAULT_SYNC_OPTIONS: SyncPlanOptions = {
   maxFileBytes: 50 * 1024 * 1024,
   thumbnailMaxBytes: 20 * 1024 * 1024,
   imageExtensions: [".jpg", ".jpeg", ".png", ".webp"],
+  videoExtensions: [".mp4", ".mov", ".m4v"],
 };
 
 function isImageName(name: string, extensions: string[]): boolean {
   const lower = name.toLowerCase();
   return extensions.some((ext) => lower.endsWith(ext));
+}
+
+/** A video the sync links to (streamed from Dropbox) instead of copying. */
+export function isSyncedVideoName(name: string, opts: SyncPlanOptions = DEFAULT_SYNC_OPTIONS): boolean {
+  return isImageName(name, opts.videoExtensions ?? []);
 }
 
 function byNameThenId(a: DropboxFileMeta, b: DropboxFileMeta): number {
@@ -142,13 +153,14 @@ export function computeSyncPlan(
   const seenIds = new Set<string>();
   const files: DropboxFileMeta[] = [];
   for (const file of [...dropbox.items].sort(byNameThenId)) {
-    if (!isImageName(file.name, opts.imageExtensions)) {
+    const video = isSyncedVideoName(file.name, opts);
+    if (!video && !isImageName(file.name, opts.imageExtensions)) {
       plan.skipped.push({ name: file.name, reason: "not_image" });
     } else if (!file.id) {
       plan.skipped.push({ name: file.name, reason: "no_id" });
     } else if (seenIds.has(file.id)) {
       plan.skipped.push({ name: file.name, reason: "duplicate_id" });
-    } else if (file.size > opts.maxFileBytes) {
+    } else if (!video && file.size > opts.maxFileBytes) {
       plan.skipped.push({ name: file.name, reason: "too_large" });
     } else {
       seenIds.add(file.id);
@@ -196,13 +208,17 @@ export function computeSyncPlan(
 
   // --- Match ----------------------------------------------------------------
   for (const file of files) {
-    const thumbnailEligible = file.size <= opts.thumbnailMaxBytes;
+    const video = isSyncedVideoName(file.name, opts);
+    // A video is never downloaded: its row gets a stand-in poster, and the
+    // owner's browser replaces it with a frame from the video.
+    const thumbnailEligible = !video && file.size <= opts.thumbnailMaxBytes;
+    const downloadBytes = video ? 0 : file.size;
     const live = liveById.get(file.id);
 
     if (live) {
       if (live.dropbox_rev !== file.rev) {
         plan.updates.push({ photoId: live.id, file, thumbnailEligible });
-        plan.bytesToDownload += file.size;
+        plan.bytesToDownload += downloadBytes;
       } else if (live.dropbox_name !== file.name) {
         // Same id, same bytes, different name - including case-only renames.
         plan.renames.push({ photoId: live.id, from: live.dropbox_name ?? "", file });
@@ -216,12 +232,12 @@ export function computeSyncPlan(
     if (deleted) {
       const needsDownload = deleted.dropbox_rev !== file.rev;
       plan.restores.push({ photoId: deleted.id, file, needsDownload, thumbnailEligible });
-      if (needsDownload) plan.bytesToDownload += file.size;
+      if (needsDownload) plan.bytesToDownload += downloadBytes;
       continue;
     }
 
     plan.additions.push({ file, thumbnailEligible });
-    plan.bytesToDownload += file.size;
+    plan.bytesToDownload += downloadBytes;
   }
 
   // --- Deletions ------------------------------------------------------------

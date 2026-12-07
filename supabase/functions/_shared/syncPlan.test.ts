@@ -220,3 +220,29 @@ describe('computeSyncPlan - determinism and idempotency', () => {
     expect(second.requiresTypedConfirmation).toBe(false);
   });
 });
+
+describe('computeSyncPlan - videos in a mixed folder', () => {
+  it('adds videos of any size without downloading them', () => {
+    const plan = computeSyncPlan(
+      complete([]),
+      complete([file('f1', 'a.jpg', 'r1', 2_000_000), file('f2', 'Concert.MP4', 'r1', 715_000_000)]),
+    );
+    expect(plan.additions.map((a) => [a.file.name, a.thumbnailEligible])).toEqual([
+      ['a.jpg', true],
+      ['Concert.MP4', false],
+    ]);
+    expect(plan.bytesToDownload).toBe(2_000_000);
+    expect(plan.skipped).toEqual([]);
+  });
+
+  it('still skips files that are neither photos nor videos', () => {
+    const plan = computeSyncPlan(complete([]), complete([file('f1', 'notes.txt')]));
+    expect(plan.skipped).toEqual([{ name: 'notes.txt', reason: 'not_image' }]);
+  });
+
+  it('an edited video is an update that downloads nothing', () => {
+    const plan = computeSyncPlan(complete([row('p1', 'f1', 'clip.mov', 'r1')]), complete([file('f1', 'clip.mov', 'r2', 500_000_000)]));
+    expect(plan.updates).toHaveLength(1);
+    expect(plan.bytesToDownload).toBe(0);
+  });
+});

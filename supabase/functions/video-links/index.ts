@@ -10,6 +10,7 @@ import {
   STREAM_LINK_REUSE_MS,
   thumbCacheKey,
 } from "../_shared/videoMedia.ts";
+import { dropboxRawUrl, isDropboxDownloadHost, parseVideoLink } from "../_shared/videoLinks.ts";
 
 /**
  * Side-by-side videos in Dropbox folders, without their bytes ever passing
@@ -21,6 +22,12 @@ import {
  *   Dropbox account, which is the only place Dropbox will mint such links.
  *   Same trust model as list-dropbox-files: whoever has the shared folder
  *   link can already download these files.
+ *
+ * - resolve {url}: a pasted Dropbox FILE link -> the download address it
+ *   redirects to, on Dropbox's download host (range requests, CORS allowed).
+ *   The browser cannot read a redirect's target itself. Only dropbox.com
+ *   links are fetched, and only redirects to Dropbox hosts are followed, so
+ *   this cannot be pointed at anything else.
  *
  * - savePoster {albumId, fileName, modified, poster (base64)}: the album's
  *   owner stores the poster their browser made, in the Dropbox thumbnail
@@ -63,6 +70,42 @@ async function stream(folderUrl: unknown, fileName: unknown): Promise<Response> 
   const { link } = await getTemporaryLink(meta.path_lower);
   const entry = links.set(key, link);
   return json({ url: entry.value, expiresAt: entry.expiresAt });
+}
+
+/** Dropbox download addresses are short-lived; reuse one well inside that. */
+const RESOLVED_REUSE_MS = 60 * 60 * 1000;
+const resolved = new ExpiringCache<string>(RESOLVED_REUSE_MS);
+const MAX_REDIRECTS = 3;
+
+async function resolve(input: unknown): Promise<Response> {
+  if (typeof input !== "string" || !input) throw new HttpError(400, "url is required");
+  const link = parseVideoLink(input);
+  if ("error" in link) throw new HttpError(400, link.error);
+  if (link.kind !== "dropbox") throw new HttpError(400, "Only Dropbox file links need resolving.");
+
+  const cached = resolved.get(link.url);
+  if (cached) return json({ url: cached.value, expiresAt: cached.expiresAt });
+
+  let next = dropboxRawUrl(link.url);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const host = new URL(next).hostname;
+    if (isDropboxDownloadHost(host)) {
+      const entry = resolved.set(link.url, next);
+      return json({ url: entry.value, expiresAt: entry.expiresAt });
+    }
+    if (host !== "www.dropbox.com" && host !== "dropbox.com") break;
+    const response = await fetch(next, { method: "HEAD", redirect: "manual" });
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (response.status === 404 || response.status === 410) {
+      throw new HttpError(404, "Dropbox says this link no longer exists.");
+    }
+    if (!location || response.status < 300 || response.status >= 400) break;
+    const target = new URL(location, next);
+    if (target.protocol !== "https:") break;
+    next = target.toString();
+  }
+  throw new HttpError(502, "Dropbox did not hand out a download for this link. Check that it is shared publicly.");
 }
 
 function decodeBase64(value: string): Uint8Array {
@@ -118,6 +161,7 @@ async function handler(req: Request) {
   try {
     const body = await req.json();
     if (body?.action === "stream") return await stream(body.folderUrl, body.fileName);
+    if (body?.action === "resolve") return await resolve(body.url);
     if (body?.action === "savePoster") return await savePoster(req, body);
     throw new HttpError(400, "Unknown action");
   } catch (err) {

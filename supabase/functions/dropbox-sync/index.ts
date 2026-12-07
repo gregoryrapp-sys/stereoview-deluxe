@@ -24,6 +24,8 @@ import {
   type PlannedUpdate,
   type SyncPlan,
 } from "../_shared/syncPlan.ts";
+import { isSyncedVideoName } from "../_shared/syncPlan.ts";
+import { videoPlaceholderPoster } from "../_shared/videoPosterPlaceholder.ts";
 
 /**
  * Dropbox import and re-sync for an album.
@@ -465,6 +467,24 @@ async function importFile(
   applied: Applied,
   options: { revision?: string } = {},
 ): Promise<{ storagePath: string; thumbPath: string | null }> {
+  // A video stays in Dropbox and streams from there; the row's file is its
+  // poster. The stand-in below is replaced by a frame from the video the
+  // first time the photographer's browser sees it (thumb_path null = not yet).
+  if (isSyncedVideoName(file.name)) {
+    const basePoster = photoObjectPath(album.ownerId, album.eventId, album.albumId, photoId, "jpg");
+    const posterPath = options.revision
+      ? basePoster.replace(/\.jpg$/, `.${options.revision.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}.jpg`)
+      : basePoster;
+    assertOwnerPrefix(posterPath, album.ownerId);
+    const { error } = await db.storage.from(PHOTOS_BUCKET).upload(posterPath, videoPlaceholderPoster(), {
+      contentType: "image/jpeg",
+      cacheControl: PHOTO_CACHE_CONTROL,
+      upsert: true,
+    });
+    if (error) throw new StageError("upload", error.message);
+    return { storagePath: posterPath, thumbPath: null };
+  }
+
   const extension = extensionOf(file.name);
   // A re-downloaded file (an update, or a restore whose content changed) gets
   // a NEW object path carrying its Dropbox revision. Writing over the old

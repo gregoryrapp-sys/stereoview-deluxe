@@ -18,9 +18,9 @@ export function isVideoFile(file: Pick<File, 'name' | 'type'>): boolean {
   return VIDEO_EXTENSION_PATTERN.test(file.name) || /^video\/(mp4|quicktime|x-m4v)$/i.test(file.type);
 }
 
-/** A gallery item that is a video: a Dropbox video, its storage path, else its source URL. */
-export function isVideoPhoto(photo: { src?: string; storagePath?: string | null; dropboxVideo?: unknown }): boolean {
-  return !!photo.dropboxVideo || isVideoPath(photo.storagePath) || isVideoPath(photo.src);
+/** A gallery item that is a video: a Dropbox video or video link, its storage path, else its source URL. */
+export function isVideoPhoto(photo: { src?: string; storagePath?: string | null; dropboxVideo?: unknown; videoLink?: string }): boolean {
+  return !!photo.dropboxVideo || !!photo.videoLink || isVideoPath(photo.storagePath) || isVideoPath(photo.src);
 }
 
 /** The MIME type to store a video with; browsers pick the player from it. */

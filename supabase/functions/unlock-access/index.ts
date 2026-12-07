@@ -5,6 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import * as bcrypt from "https://deno.land/x/bcrypt@v0.4.1/mod.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { adminClient } from "../_shared/supabaseAdmin.ts";
+import { linkedVideoOf } from "../_shared/videoLinks.ts";
 
 /**
  * PIN unlock and public-gallery serving for profiles, events and albums.
@@ -503,6 +504,9 @@ async function gallery(
   const albumEventIds = new Map(
     (allAlbums ?? []).map((album) => [String(album.id), album.event_id]),
   );
+  const albumFolders = new Map(
+    (allAlbums ?? []).map((album) => [String(album.id), album.dropbox_folder_url as string | null]),
+  );
 
   const photos = photoRows.flatMap((photo) => {
     const src = signed.get(photo.storage_path);
@@ -527,6 +531,8 @@ async function gallery(
       alignConfidence: photo.align_confidence ?? null,
       created_at: photo.file_modified_at ?? photo.created_at,
       extension: (/\.([a-zA-Z0-9]+)$/.exec(photo.storage_path)?.[1] ?? "").toLowerCase(),
+      // A pasted link, or a video an import left in the album's Dropbox folder.
+      ...linkedVideoOf(photo, albumFolders.get(String(photo.album_id))),
     }];
   });
 
