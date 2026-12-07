@@ -433,15 +433,16 @@ function StereoSmartViewer({
   // control, pinches, pans, swipes and double taps never flip them.
   const controlVisibility = showControls ? 'opacity-100' : 'pointer-events-none opacity-0';
   const roundButton = 'rounded-full bg-white/20 p-3 text-white backdrop-blur-sm transition-opacity duration-200';
-  // Flip L/R, top left under Share, clear of the picture's middle: exchanges
-  // which half is the left eye. Lit while flipped.
+  // Flip L/R, top right beside Close, in the same row as Close and Share and
+  // clear of the picture's middle: exchanges which half is the left eye. Lit
+  // while flipped.
   const flipButton = (
     <button
       onClick={(e) => { e.stopPropagation(); flipEyes(); }}
       data-viewer-control
       aria-pressed={viewerFlipped}
       className={cn(
-        'absolute left-4 top-[4.75rem]',
+        'absolute right-[4.75rem] top-4',
         roundButton,
         viewerFlipped && 'bg-sky-500/70',
         controlVisibility,
@@ -567,7 +568,7 @@ function StereoSmartViewer({
   const loadingIndicator = isLoading && (
     placeholderAvailable ? (
       slowLoading && (
-        <div className="pointer-events-none absolute right-16 top-4 [padding-right:env(safe-area-inset-right)]">
+        <div className="pointer-events-none absolute right-[8.5rem] top-[1.875rem] [padding-right:env(safe-area-inset-right)]">
           <Loader2 className="h-5 w-5 animate-spin text-white/50" />
         </div>
       )
@@ -734,10 +735,11 @@ function StereoSmartViewer({
   // Rotate hint: upright on a phone or tablet the viewer shows one eye, so a
   // turning-phone graphic at the top says to go sideways for 3D. It stays up
   // (it does not fade with the controls) and sits in the black band above the
-  // picture, between Share and Close. Never on a desktop, where a tall window
+  // picture, just under the Share / Flip / Close row (too narrow between them
+  // on a phone). Never on a desktop, where a tall window
   // is not something to rotate.
   const rotateHint = mode === '2d' && touchDevice && (
-    <div className="pointer-events-none absolute inset-x-0 top-[1.375rem] flex justify-center px-20">
+    <div className="pointer-events-none absolute inset-x-0 top-[4.5rem] flex justify-center px-4">
       <span className="flex items-center gap-2 rounded-full bg-black/55 py-1.5 pl-2 pr-3.5 text-xs text-white/90 backdrop-blur-sm">
         <RotatePhoneGraphic className="h-6 w-6" />
         Rotate for 3D
