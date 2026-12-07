@@ -83,7 +83,7 @@ import { isPrivacyValid, type PendingPinChange, PrivacySettings } from '@/compon
 import { COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
-import { isVideoPath } from '@/lib/media';
+import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 
@@ -1570,6 +1570,7 @@ export default function EventAlbumManagement() {
                 <h2 className="text-xl font-light">Photos in this album</h2>
                 <PhotoCount
                   total={displayPhotos.length}
+                  videos={displayPhotos.filter(isVideoPhoto).length}
                   status={isDropboxAlbum ? dropboxStatus : undefined}
                   previewsSettled={isDropboxAlbum ? dropboxThumbsSettled : undefined}
                   dropboxLive={isDropboxAlbum}

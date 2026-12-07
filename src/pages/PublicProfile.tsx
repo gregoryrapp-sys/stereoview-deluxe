@@ -15,7 +15,7 @@ import PinGate from '@/components/PinGate';
 import { fetchGallery, type LockedInfo } from '@/lib/accessGrant';
 import { fetchDropboxThumbnailBlob, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
-import { isVideoPath } from '@/lib/media';
+import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
 import SmartViewer from '@/components/SmartViewer';
 import ShareLinkButton from '@/components/ShareLinkButton';
@@ -553,6 +553,7 @@ export default function PublicProfile() {
                 <h2 className="text-2xl font-light">{selectedAlbum.title}</h2>
                 <PhotoCount
                   total={activePhotos.length}
+                  videos={activePhotos.filter(isVideoPhoto).length}
                   status={isLiveDropbox ? dropboxStatus : undefined}
                   previewsSettled={isLiveDropbox ? dropboxThumbsSettled : undefined}
                   dropboxLive={isLiveDropbox}

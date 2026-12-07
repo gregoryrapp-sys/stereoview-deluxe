@@ -12,7 +12,7 @@ import { type EyeTier, resolveAlignment, ZOOM_TIER_MIN_SCALE } from '@/lib/image
 import type { GalleryPhoto } from '@/services/galleryService';
 import { formatDuration, isVideoPhoto, photoDisplayName } from '@/lib/media';
 import { useSbsVideo } from '@/hooks/useSbsVideo';
-import { useVideoSource } from '@/hooks/useVideoSource';
+import { usePreloadVideoStarts, useVideoSource } from '@/hooks/useVideoSource';
 import { MAX_SEPARATION_STEPS, separationOffsetPx, useEyeSeparation } from '@/hooks/useEyeSeparation';
 import type { AlbumRecord } from '@/types/database';
 
@@ -96,7 +96,8 @@ export default function SmartViewer({
     return result;
   }, [photoIndex, photos]);
 
-  // Neighbouring videos are not preloaded: they stream when opened.
+  // Neighbouring videos: their link and header only (see usePreloadVideoStarts).
+  usePreloadVideoStarts(adjacentPhotos as GalleryPhoto[]);
   const adjacentStills = useMemo(() => adjacentPhotos.filter((item) => !isVideoPhoto(item as GalleryPhoto)), [adjacentPhotos]);
   usePreloadImages(adjacentStills, album, { eyes });
 

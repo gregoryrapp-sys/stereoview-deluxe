@@ -12,16 +12,18 @@ export function PhotoCount({
   total,
   status,
   previewsSettled,
+  videos,
   dropboxLive,
   className,
 }: {
   total: number;
+  videos?: number;
   status?: ListingStatus;
   previewsSettled?: number;
   dropboxLive?: boolean;
   className?: string;
 }) {
-  const { count, progress } = photoCountLabel({ total, status, previewsSettled });
+  const { count, progress } = photoCountLabel({ total, status, previewsSettled, videos });
   return (
     <p className={cn('flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground', className)} aria-live="polite">
       {status === 'loading' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}

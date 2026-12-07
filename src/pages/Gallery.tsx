@@ -23,7 +23,7 @@ import { exitPhotoFullscreen } from '@/lib/fullscreen';
 import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
-import { isVideoPath } from '@/lib/media';
+import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
@@ -354,6 +354,7 @@ export default function Gallery() {
             {galleryLevel === 'photos' ? (
               <PhotoCount
                 total={activePhotos.length}
+                videos={activePhotos.filter(isVideoPhoto).length}
                 status={isDropboxAlbum ? dropboxStatus : undefined}
                 previewsSettled={isDropboxAlbum ? dropboxThumbsSettled : undefined}
                 dropboxLive={isDropboxAlbum}
