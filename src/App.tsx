@@ -12,7 +12,7 @@ import UploadPhoto from "./pages/UploadPhoto";
 import EventAlbumManagement from "./pages/EventAlbumManagement";
 import PublicProfile from "./pages/PublicProfile";
 import Home from "./pages/Home";
-import QuickView from "@/components/QuickView";
+import QuickViewProvider from "@/components/QuickView";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -25,6 +25,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <Router>
+          <QuickViewProvider>
           <Routes>
              {/* Public Routes */}
             <Route path="/" element={<Home />} />
@@ -45,8 +46,7 @@ const App = () => (
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
-          {/* On every page: view this device's own SBS files without uploading. */}
-          <QuickView />
+          </QuickViewProvider>
         </Router>
       </AuthProvider>
     </TooltipProvider>

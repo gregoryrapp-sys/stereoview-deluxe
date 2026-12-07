@@ -12,6 +12,7 @@ import {
 import StereoThumbnail from '@/components/StereoThumbnail';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { QuickViewButton } from '@/components/QuickView';
 
 const HOME_SORT_OPTIONS = [
   { value: 'title_asc', label: 'Name A-Z' },
@@ -113,6 +114,8 @@ export default function Home() {
             {isLoading ? 'Loading photographer pages...' : 'Browse photographer pages'}
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <QuickViewButton />
         {isAuthenticated ? (
           <Button asChild variant="secondary" className="gap-2">
             <Link to="/gallery">
@@ -128,6 +131,7 @@ export default function Home() {
             </Link>
           </Button>
         )}
+        </div>
       </header>
 
       <main className="mx-auto max-w-6xl">
