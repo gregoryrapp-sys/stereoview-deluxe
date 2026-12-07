@@ -14,10 +14,13 @@ import { type EyeTier, resolveAlignment, ZOOM_TIER_MIN_SCALE } from '@/lib/image
 import type { GalleryPhoto } from '@/services/galleryService';
 import { formatDuration, isVideoPhoto, photoDisplayName } from '@/lib/media';
 import { useSbsVideo } from '@/hooks/useSbsVideo';
+import { usePreloadVideoStarts, useVideoSource } from '@/hooks/useVideoSource';
 import { MAX_SEPARATION_STEPS, separationOffsetPx, useEyeSeparation } from '@/hooks/useEyeSeparation';
 import { EyesIcon } from '@/components/EyesIcon';
 import { useAlbumFlip } from '@/hooks/useAlbumFlip';
 import type { AlbumRecord } from '@/types/database';
+import EmbeddedVideoViewer from '@/components/EmbeddedVideoViewer';
+import { isEmbeddedVideoLink, parseVideoLink, videoLinkSiteName } from '../../supabase/functions/_shared/videoLinks';
 
 interface SmartViewerProps {
   photo: Photo;
@@ -58,7 +61,32 @@ const FADE_MS = 200;
 /** Loads shorter than this show no spinner at all. */
 const SPINNER_DELAY_MS = 300;
 
-export default function SmartViewer({
+/**
+ * A pasted YouTube / Vimeo / Google Drive link plays in that site's own
+ * player; everything else - photos, uploaded videos, Dropbox videos, links to
+ * video files on any host - in the side-by-side viewer below.
+ */
+export default function SmartViewer(props: SmartViewerProps) {
+  const galleryPhoto = props.photo as GalleryPhoto;
+  const embedded = galleryPhoto.videoLink ? parseVideoLink(galleryPhoto.videoLink) : null;
+  if (embedded && !('error' in embedded) && isEmbeddedVideoLink(embedded)) {
+    return (
+      <EmbeddedVideoViewer
+        link={embedded}
+        title={photoDisplayName(galleryPhoto.alt) || "Video"}
+        position={props.photos.length > 1 ? `${props.photoIndex + 1} / ${props.photos.length}` : undefined}
+        onClose={props.onClose}
+        onPrevious={props.onPrevious}
+        onNext={props.onNext}
+        hasPrevious={props.hasPrevious}
+        hasNext={props.hasNext}
+      />
+    );
+  }
+  return <StereoSmartViewer {...props} />;
+}
+
+function StereoSmartViewer({
   photo,
   photos,
   photoIndex,
@@ -110,7 +138,8 @@ export default function SmartViewer({
     return result;
   }, [photoIndex, photos]);
 
-  // Neighbouring videos are not preloaded: they stream when opened.
+  // Neighbouring videos: their link and header only (see usePreloadVideoStarts).
+  usePreloadVideoStarts(adjacentPhotos as GalleryPhoto[]);
   const adjacentStills = useMemo(() => adjacentPhotos.filter((item) => !isVideoPhoto(item as GalleryPhoto)), [adjacentPhotos]);
   usePreloadImages(adjacentStills, album, { eyes });
 
@@ -231,14 +260,15 @@ export default function SmartViewer({
     alignment: storedAlignment,
     tier,
   });
-  const video = useSbsVideo({ src: isVideo ? photo.src : null, swapped: storedAlignment.swapped });
+  const videoSource = useVideoSource(galleryPhoto, isVideo);
+  const video = useSbsVideo({ src: videoSource.src, swapped: storedAlignment.swapped });
   const { togglePlay: toggleVideoPlay, toggleMute: toggleVideoMute } = video;
 
   // The viewer's own spacing between the eyes, kept on this device.
   const separation = useEyeSeparation();
   const separationPx = separationOffsetPx(separation.steps, containerSize.width / 2);
-  const isLoading = isVideo ? !video.ready && !video.error : imageLoading;
-  const error = isVideo ? video.error : imageError;
+  const error = isVideo ? videoSource.error ?? video.error : imageError;
+  const isLoading = isVideo ? !video.ready && !error : imageLoading;
 
   useEffect(() => {
     resetTransform();
@@ -545,9 +575,28 @@ export default function SmartViewer({
     )
   );
 
+  // A pasted link that is a web page rather than a video file (or a host that
+  // refuses us) still has somewhere to go: the site itself.
+  const failedLink = error && galleryPhoto.videoLink ? parseVideoLink(galleryPhoto.videoLink) : null;
   const errorIndicator = error && (
-    <div className="absolute inset-0 flex items-center justify-center">
-      <p className="px-4 text-center text-red-400">{error}</p>
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+      <p className="px-4 text-center text-red-400">
+        {failedLink && !('error' in failedLink) && failedLink.kind === 'file'
+          ? 'This link did not play here as a video file. It may be a page that plays the video itself.'
+          : error}
+      </p>
+      {failedLink && !('error' in failedLink) && (
+        <a
+          href={failedLink.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-viewer-control
+          onClick={(event) => event.stopPropagation()}
+          className="rounded-full border border-white/25 bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/20"
+        >
+          Open on {videoLinkSiteName(failedLink)}
+        </a>
+      )}
     </div>
   );
 
@@ -558,8 +607,8 @@ export default function SmartViewer({
     <video
       key={photo.id}
       ref={video.videoRef}
-      src={photo.src}
-      crossOrigin="anonymous"
+      src={videoSource.src ?? undefined}
+      crossOrigin={videoSource.cors ? 'anonymous' : undefined}
       playsInline
       muted
       autoPlay
@@ -571,7 +620,7 @@ export default function SmartViewer({
   );
 
   // Play / sound / position, bottom left, showing and hiding with the other controls.
-  const videoControls = isVideo && !video.error && (
+  const videoControls = isVideo && !error && (
     <>
       <button onClick={video.togglePlay} className={navButton} aria-label={video.playing ? 'Pause' : 'Play'}>
         {video.playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}

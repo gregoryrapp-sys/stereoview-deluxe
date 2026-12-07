@@ -5,6 +5,7 @@ import {
   DropboxError,
   getSharedLinkMetadata,
   isImageEntry,
+  isVideoEntry,
   listSharedFolder,
 } from "../_shared/dropbox.ts";
 
@@ -81,7 +82,7 @@ async function handler(req: Request) {
   }
 
   try {
-    const { folderUrl, fileName, coverOnly, namesOnly } = await req.json();
+    const { folderUrl, fileName, coverOnly, namesOnly, includeVideos } = await req.json();
 
     if (!folderUrl) {
       return new Response(JSON.stringify({ error: "folderUrl is required" }), {
@@ -107,6 +108,10 @@ async function handler(req: Request) {
 
     const entries = await listSharedFolder(folderUrl);
     const imageFiles = entries.filter(isImageEntry);
+    // Album grids ask for videos too (they stream from Dropbox, see
+    // video-links). Off by default, so older clients and the cover pickers
+    // keep receiving images only.
+    const gridFiles = includeVideos ? entries.filter((e) => isImageEntry(e) || isVideoEntry(e)) : imageFiles;
 
     // Names-only mode: `list_folder` already carries name, id and modified
     // time, which is all a grid needs now that tiles are thumbnails from the
@@ -155,7 +160,7 @@ async function handler(req: Request) {
     }
 
     if (namesOnly) {
-      return new Response(JSON.stringify(imageFiles.map(namesOnlyFile)), {
+      return new Response(JSON.stringify(gridFiles.map(namesOnlyFile)), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

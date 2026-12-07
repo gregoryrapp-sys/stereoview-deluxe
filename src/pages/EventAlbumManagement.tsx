@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   FolderOpen,
   ImagePlus,
+  Link2,
   Pause,
   Images,
   Loader2,
@@ -46,6 +47,7 @@ import StereoThumbnail from '@/components/StereoThumbnail';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
 import { usePhotoSort } from '@/hooks/usePhotoSort';
 import AlbumUploadDialog from '@/components/AlbumUploadDialog';
+import AddVideoLinksDialog from '@/components/AddVideoLinksDialog';
 import DropboxSyncDialog from '@/components/DropboxSyncDialog';
 import { usePhotoPreparation } from '@/hooks/usePhotoPreparation';
 import { albumHasUnsavedChanges, eventHasUnsavedChanges, profileHasUnsavedChanges, type ProfileSaved } from '@/lib/unsavedChanges';
@@ -84,6 +86,7 @@ import { readLastPlacement, writeLastPlacement } from '@/lib/lastPlacement';
 import { byTitle, COLLECTION_SORT_OPTIONS, getCoverPhoto, resolveAlbumCover, resolveEventCover } from '@/lib/galleryUtils';
 import { useDropboxCovers } from '@/hooks/useDropboxCovers';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
+import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 import { albumAlignment } from '@/lib/stereoAlign/types';
@@ -163,6 +166,7 @@ export default function EventAlbumManagement() {
   const [albumDropboxCoverImageName, setAlbumDropboxCoverImageName] = useState<string | null>(null);
   const [albumDropboxUrl, setAlbumDropboxUrl] = useState('');
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [isVideoLinksDialogOpen, setIsVideoLinksDialogOpen] = useState(false);
   // Thumbnail backfill for photos uploaded before thumbnails existed; scoped
   // to one album or to every upload album of an event.
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
@@ -458,6 +462,7 @@ export default function EventAlbumManagement() {
   const { urls: dropboxThumbs, failed: dropboxThumbsFailed, settled: dropboxThumbsSettled } = useDropboxThumbnails(
     isDropboxAlbum ? selectedAlbum?.dropbox_folder_url : null,
     dropboxPhotos,
+    { posterAlbumId: selectedAlbum?.id },
   );
 
   const displayPhotos = useMemo(() => {
@@ -476,6 +481,8 @@ export default function EventAlbumManagement() {
         created_at: file.client_modified,
         extension: getFileExtension(file.name),
         thumbPending: !dropboxThumbs[file.id] && !dropboxThumbsFailed[file.id],
+        // Videos stream from Dropbox in the viewer; the tile shows their poster.
+        dropboxVideo: isVideoPath(file.name) ? { folderUrl: selectedAlbum!.dropbox_folder_url!, fileName: file.name } : undefined,
         // The album's saved "camera writes right-eye first" setting, as for stored photos.
         alignment: albumAlignment(!!selectedAlbum?.lr_swapped_default),
       }));
@@ -1570,9 +1577,12 @@ export default function EventAlbumManagement() {
                     <div>
                       <div className="flex items-center gap-2 text-sm font-medium">
                         <Upload className="h-4 w-4" />
-                        Upload SBS Stereo Photos
+                        Upload SBS Stereo Photos and Videos
                       </div>
-                      <p className="text-xs text-muted-foreground">Select already-created side-by-side stereo image files for this album.</p>
+                      <p className="text-xs text-muted-foreground">
+                        Upload side-by-side photos and videos, or add links to videos stored elsewhere (Dropbox,
+                        YouTube, Vimeo, any website). Photos and videos can be mixed in one album.
+                      </p>
                     </div>
                     {/* The upload flow owns its own pending files. Previously the
                         file input lived here beside "Save Album", and selecting
@@ -1586,6 +1596,15 @@ export default function EventAlbumManagement() {
                       >
                         <ImagePlus className="h-4 w-4" />
                         Select and upload photos
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="gap-2"
+                        onClick={() => setIsVideoLinksDialogOpen(true)}
+                        disabled={isSaving}
+                      >
+                        <Link2 className="h-4 w-4" />
+                        Add video links
                       </Button>
                     </div>
                   </div>
@@ -1603,6 +1622,7 @@ export default function EventAlbumManagement() {
                 <h2 className="text-xl font-light">Photos in this album</h2>
                 <PhotoCount
                   total={displayPhotos.length}
+                  videos={displayPhotos.filter(isVideoPhoto).length}
                   status={isDropboxAlbum ? dropboxStatus : undefined}
                   previewsSettled={isDropboxAlbum ? dropboxThumbsSettled : undefined}
                   dropboxLive={isDropboxAlbum}
@@ -1756,6 +1776,17 @@ export default function EventAlbumManagement() {
           eventId={selectedAlbumEvent.id}
           ownerId={selectedAlbumEvent.owner_id}
           onUploaded={loadData}
+        />
+      )}
+
+      {selectedAlbum && selectedAlbumEvent && (
+        <AddVideoLinksDialog
+          open={isVideoLinksDialogOpen}
+          onOpenChange={setIsVideoLinksDialogOpen}
+          albumId={selectedAlbum.id}
+          eventId={selectedAlbumEvent.id}
+          ownerId={selectedAlbumEvent.owner_id}
+          onAdded={loadData}
         />
       )}
 

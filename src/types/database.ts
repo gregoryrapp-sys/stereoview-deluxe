@@ -71,6 +71,8 @@ export interface PhotoRecord {
   /** Set on photos imported from Dropbox; the sync's identity key. Null = manual upload. */
   dropbox_file_id: string | null;
   dropbox_name: string | null;
+  /** A video played from this link (any https host); storage_path is then its poster. */
+  video_url?: string | null;
   dropbox_rev: string | null;
   dropbox_content_hash: string | null;
   dropbox_size: number | null;

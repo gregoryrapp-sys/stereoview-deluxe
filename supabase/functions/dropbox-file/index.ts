@@ -7,6 +7,7 @@ import {
   isThumbnailUnsupported,
 } from "../_shared/dropbox.ts";
 import { adminClient } from "../_shared/supabaseAdmin.ts";
+import { isVideoName, THUMB_SIZE, thumbCacheKey } from "../_shared/videoMedia.ts";
 
 /**
  * Byte proxy for a single file in a public Dropbox shared folder.
@@ -28,18 +29,8 @@ import { adminClient } from "../_shared/supabaseAdmin.ts";
  */
 
 const PHOTOS_BUCKET = "photos";
-const THUMB_CACHE_PREFIX = "_cache/dropbox-thumbs";
-/** bestfit: a 2:1 side-by-side lands at 1024x512, the same width as our own thumbnails. */
-const THUMB_SIZE = "w1024h768";
 /** Cache entries are content-addressed (folder, name, modified time), so they never go stale in place. */
 const THUMB_CACHE_CONTROL = "31536000";
-
-async function cacheKey(folderUrl: string, fileName: string, modified: string | undefined): Promise<string> {
-  const data = new TextEncoder().encode([folderUrl, fileName, modified ?? "", THUMB_SIZE].join("\n"));
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  return `${THUMB_CACHE_PREFIX}/${hex}.webp`;
-}
 
 // The Content-Type is load-bearing: supabase-js only hands the caller a Blob
 // for application/octet-stream (or PDF); anything else falls through to
@@ -50,9 +41,13 @@ function bytes(body: BodyInit | null, extra: Record<string, string> = {}): Respo
   });
 }
 
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+
 async function thumbnail(folderUrl: string, fileName: string, modified: string | undefined): Promise<Response> {
   const admin = adminClient();
-  const key = await cacheKey(folderUrl, fileName, modified);
+  const key = await thumbCacheKey(folderUrl, fileName, modified);
 
   const cached = await admin.storage.from(PHOTOS_BUCKET).download(key);
   if (!cached.error && cached.data) {
@@ -101,6 +96,20 @@ async function handler(req: Request) {
         JSON.stringify({ error: "folderUrl and fileName are required" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
+    }
+
+    // Videos never pass through here: hundreds of megabytes would stream
+    // through this function. The browser plays them from Dropbox directly
+    // (video-links), and their poster is one it made and cached - served
+    // below when it exists, otherwise 404 so the browser makes one.
+    if (isVideoName(fileName)) {
+      if (variant !== "thumbnail") {
+        return json({ error: "Videos stream from Dropbox directly; use video-links." }, 400);
+      }
+      const key = await thumbCacheKey(folderUrl, fileName, typeof modified === "string" ? modified : undefined);
+      const cached = await adminClient().storage.from(PHOTOS_BUCKET).download(key);
+      if (!cached.error && cached.data) return bytes(cached.data, { "X-Thumb-Cache": "hit" });
+      return json({ error: "No poster yet" }, 404);
     }
 
     if (variant === "thumbnail") {

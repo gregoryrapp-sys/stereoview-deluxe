@@ -21,4 +21,10 @@ describe('photoCountLabel', () => {
   it('says so when the listing failed, instead of "0 photos"', () => {
     expect(photoCountLabel({ total: 0, status: 'error' }).count).toBe('Photos could not be listed');
   });
+
+  it('counts videos apart from photos', () => {
+    expect(photoCountLabel({ total: 37, videos: 7 }).count).toBe('30 photos · 7 videos');
+    expect(photoCountLabel({ total: 1, videos: 1 }).count).toBe('1 video');
+    expect(photoCountLabel({ total: 2, videos: 1 }).count).toBe('1 photo · 1 video');
+  });
 });

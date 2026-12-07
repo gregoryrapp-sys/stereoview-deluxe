@@ -7,6 +7,7 @@ import { makeSbsThumbnail, makeSbsVideoThumbnail, type SbsThumbnail } from '@/li
 import { videoContentType } from '@/lib/media';
 import { findSavedUpload, resumableUpload, videoUploadFingerprint } from '@/lib/resumableUpload';
 import { albumAlignment, type StereoAlignment } from '@/lib/stereoAlign/types';
+import { folderVideoLink, linkedVideoOf, parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
 import type {
   AlbumRecord,
   EventRecord,
@@ -27,6 +28,10 @@ export interface GalleryPhoto extends Photo {
   rightSrc?: string; // For Dropbox pairs
   created_at?: string;
   extension?: string; // File extension (lowercase, without dot) when available
+  /** A video in a Dropbox folder (live, or left there by an import): streamed from Dropbox, never through us. */
+  dropboxVideo?: { folderUrl: string; fileName: string };
+  /** A pasted video link (any https host, YouTube, Vimeo, Google Drive, a Dropbox file). */
+  videoLink?: string;
   /** Live Dropbox: the grid preview is still being fetched. */
   thumbPending?: boolean;
 }
@@ -383,6 +388,7 @@ async function createStereoPairBlob(leftSource: UploadImageSource, rightSource: 
 async function mapPhotoRowsToGalleryPhotos(photoRows: PhotoRecord[], albums: AlbumRecord[]): Promise<GalleryPhoto[]> {
   const albumEventIds = new Map(albums.map((album) => [album.id, album.event_id]));
   const albumSwapDefaults = new Map(albums.map((album) => [album.id, !!album.lr_swapped_default]));
+  const albumFolders = new Map(albums.map((album) => [album.id, album.dropbox_folder_url]));
 
   // Originals and thumbnails are signed in the same batch. A thumbnail that
   // fails to sign costs nothing but the fallback to the original; the photo
@@ -408,6 +414,7 @@ async function mapPhotoRowsToGalleryPhotos(photoRows: PhotoRecord[], albums: Alb
       alignment: albumAlignment(albumSwapDefaults.get(photo.album_id) ?? false),
       created_at: photo.file_modified_at ?? photo.created_at,
       extension: getFileExtension(photo.storage_path),
+      ...linkedVideoOf(photo, albumFolders.get(photo.album_id)),
     }];
   });
 }
@@ -475,6 +482,8 @@ async function uploadThumbnailSoft(storagePath: string, thumb: SbsThumbnail | nu
 export interface PhotoMissingThumbnail {
   id: string;
   storage_path: string;
+  /** A video an import left in Dropbox: its poster is made from the video, not from the stand-in file. */
+  dropboxVideo?: { folderUrl: string; fileName: string };
 }
 
 const PHOTO_PAGE_SIZE = 1000;
@@ -490,18 +499,25 @@ export async function fetchPhotosMissingThumbnails(albumIds: string[]): Promise<
   for (let from = 0; ; from += PHOTO_PAGE_SIZE) {
     const { data, error } = await supabase
       .from('photos')
-      .select('id, storage_path')
+      .select('id, storage_path, album_id, dropbox_name')
       .in('album_id', albumIds)
       .is('thumb_path', null)
       .is('deleted_at', null)
       .order('id')
       .range(from, from + PHOTO_PAGE_SIZE - 1);
     if (error) throw error;
-    const page = (data ?? []) as PhotoMissingThumbnail[];
+    const page = (data ?? []) as Array<PhotoMissingThumbnail & { album_id: string; dropbox_name: string | null }>;
     rows.push(...page);
     if (page.length < PHOTO_PAGE_SIZE) break;
   }
-  return rows;
+  const raw = rows as Array<PhotoMissingThumbnail & { album_id: string; dropbox_name: string | null }>;
+  if (!raw.some((row) => row.dropbox_name)) return raw.map(({ id, storage_path }) => ({ id, storage_path }));
+  const { data: albums } = await supabase.from('albums').select('id, dropbox_folder_url').in('id', albumIds);
+  const folders = new Map(((albums ?? []) as Pick<AlbumRecord, 'id' | 'dropbox_folder_url'>[]).map((a) => [a.id, a.dropbox_folder_url]));
+  return raw.map(({ id, storage_path, album_id, dropbox_name }) => {
+    const { dropboxVideo } = linkedVideoOf({ storage_path, dropbox_name }, folders.get(album_id));
+    return dropboxVideo ? { id, storage_path, dropboxVideo } : { id, storage_path };
+  });
 }
 
 /**
@@ -510,14 +526,20 @@ export async function fetchPhotosMissingThumbnails(albumIds: string[]): Promise<
  * as the owner, so RLS proves ownership; no service key leaves the server.
  */
 export async function backfillPhotoThumbnail(photo: PhotoMissingThumbnail): Promise<void> {
-  const signed = await signStoragePaths([photo.storage_path]);
-  const url = signed.get(photo.storage_path);
-  if (!url) throw new Error('Original could not be signed');
+  let thumb: SbsThumbnail;
+  if (photo.dropboxVideo) {
+    // A frame about a second in, read through range requests on the stream link.
+    thumb = await makeSbsVideoThumbnail(await fetchDropboxStreamUrl(photo.dropboxVideo));
+  } else {
+    const signed = await signStoragePaths([photo.storage_path]);
+    const url = signed.get(photo.storage_path);
+    if (!url) throw new Error('Original could not be signed');
 
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Original could not be downloaded (HTTP ${response.status})`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Original could not be downloaded (HTTP ${response.status})`);
 
-  const thumb = await makeSbsThumbnail(await response.blob());
+    thumb = await makeSbsThumbnail(await response.blob());
+  }
   const thumbPath = await uploadThumbnail(photo.storage_path, thumb);
 
   const { data, error } = await supabase
@@ -631,12 +653,16 @@ export async function fetchGalleryData(ownerId?: string): Promise<GalleryData> {
   return { events, albums, photos };
 }
 
-export async function fetchDropboxPhotos(folderUrl: string): Promise<DropboxFile[]> {
+export async function fetchDropboxPhotos(
+  folderUrl: string,
+  { includeVideos = false }: { includeVideos?: boolean } = {},
+): Promise<DropboxFile[]> {
   const { data, error } = await supabase.functions.invoke('list-dropbox-files', {
     region: FUNCTIONS_REGION,
     // Names only: grids use proxy thumbnails and the viewer fetches originals
     // by name, so the direct links (one metadata call per file) are unused.
-    body: { folderUrl, namesOnly: true },
+    // Album grids also ask for videos; cover pickers keep images only.
+    body: { folderUrl, namesOnly: true, includeVideos },
   });
   if (error) {
     throw new Error(error.message || 'Failed to fetch Dropbox files');
@@ -720,6 +746,119 @@ export async function fetchDropboxThumbnailBlob({
   return data;
 }
 
+/** The `{ error }` message a function answered with, and its HTTP status. */
+async function functionFailure(error: unknown): Promise<{ status: number | null; message: string }> {
+  if (error instanceof FunctionsHttpError) {
+    const response = error.context as Response;
+    try {
+      const body = await response.clone().json();
+      if (typeof body?.error === 'string') return { status: response.status, message: body.error };
+    } catch {
+      // Not JSON; fall through to the status.
+    }
+    return { status: response.status, message: `HTTP ${response.status}` };
+  }
+  return { status: null, message: error instanceof Error ? error.message : String(error) };
+}
+
+/**
+ * The cached poster of a video in a live Dropbox folder, or null when none
+ * has been made yet (the browser then makes one from the video itself).
+ */
+export async function fetchDropboxPosterBlob({
+  folderUrl,
+  fileName,
+  modified,
+}: {
+  folderUrl: string;
+  fileName: string;
+  modified?: string;
+}): Promise<Blob | null> {
+  const { data, error } = await supabase.functions.invoke('dropbox-file', {
+    region: FUNCTIONS_REGION,
+    body: { folderUrl, fileName, variant: 'thumbnail', modified },
+  });
+  if (error) {
+    const failure = await functionFailure(error);
+    if (failure.status === 404) return null;
+    throw new Error(failure.message);
+  }
+  return data instanceof Blob ? data : null;
+}
+
+/** Stream links already handed out, kept until shortly before they expire. */
+const streamLinks = new Map<string, { url: string; expiresAt: number }>();
+const STREAM_LINK_MARGIN_MS = 10 * 60 * 1000;
+
+/**
+ * A link the browser can play a Dropbox video from directly (range requests
+ * and CORS allowed, so seeking, zoom and pan all work). Dropbox mints these
+ * only for folders in the Dropbox account connected to the app.
+ */
+export async function fetchDropboxStreamUrl({ folderUrl, fileName }: { folderUrl: string; fileName: string }): Promise<string> {
+  const key = `${folderUrl}\n${fileName}`;
+  const known = streamLinks.get(key);
+  if (known && known.expiresAt - STREAM_LINK_MARGIN_MS > Date.now()) return known.url;
+
+  const { data, error } = await supabase.functions.invoke('video-links', {
+    region: FUNCTIONS_REGION,
+    body: { action: 'stream', folderUrl, fileName },
+  });
+  if (error) throw new Error((await functionFailure(error)).message);
+  if (!data?.url) throw new Error('No stream link was returned.');
+  streamLinks.set(key, { url: data.url, expiresAt: Number(data.expiresAt) || Date.now() + 60 * 60 * 1000 });
+  return data.url;
+}
+
+/** Resolved Dropbox file links, until shortly before Dropbox retires them. */
+const resolvedLinks = new Map<string, { url: string; expiresAt: number }>();
+
+/**
+ * A pasted Dropbox file link -> the address it redirects to on Dropbox's
+ * download host, which streams and allows drawing into the eye canvases.
+ * The browser cannot read a redirect's target, so video-links does it.
+ */
+export async function resolveDropboxVideoLink(link: string): Promise<string> {
+  const known = resolvedLinks.get(link);
+  if (known && known.expiresAt - STREAM_LINK_MARGIN_MS > Date.now()) return known.url;
+  const { data, error } = await supabase.functions.invoke('video-links', {
+    region: FUNCTIONS_REGION,
+    body: { action: 'resolve', url: link },
+  });
+  if (error) throw new Error((await functionFailure(error)).message);
+  if (!data?.url) throw new Error('Dropbox did not return a download for this link.');
+  resolvedLinks.set(link, { url: data.url, expiresAt: Number(data.expiresAt) || Date.now() + 60 * 60 * 1000 });
+  return data.url;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Stores a video's poster for everyone (the album's photographer only). */
+export async function saveDropboxPoster({
+  albumId,
+  fileName,
+  modified,
+  poster,
+}: {
+  albumId: string;
+  fileName: string;
+  modified?: string;
+  poster: Blob;
+}): Promise<void> {
+  const { error } = await supabase.functions.invoke('video-links', {
+    region: FUNCTIONS_REGION,
+    body: { action: 'savePoster', albumId, fileName, modified, poster: await blobToBase64(poster) },
+  });
+  if (error) throw new Error((await functionFailure(error)).message);
+}
+
 /** Runs `fn` over `items` at most `limit` at a time; one failure does not stop the rest. */
 export async function mapWithConcurrency<T>(
   items: T[],
@@ -797,6 +936,66 @@ export async function uploadStereoPairPhoto({
 
   if (insertResult.error) {
     throw insertResult.error;
+  }
+}
+
+/** Video links already in an album, so pasting the same one twice adds it once. */
+export async function albumVideoLinks(albumId: string): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('photos')
+    .select('video_url')
+    .eq('album_id', albumId)
+    .not('video_url', 'is', null)
+    .is('deleted_at', null);
+  if (error) throw error;
+  return new Set(((data ?? []) as { video_url: string }[]).map((row) => row.video_url));
+}
+
+/**
+ * Adds a video that plays from a link (any https host, YouTube, Vimeo,
+ * Google Drive, a Dropbox file). Nothing of the video is stored: the row's
+ * file is its poster, so it sorts, copies, moves and deletes like a photo.
+ */
+export async function addVideoLink({
+  albumId,
+  eventId,
+  ownerId,
+  url,
+  title,
+  poster,
+}: {
+  albumId: string;
+  eventId: string;
+  ownerId: string;
+  url: string;
+  title: string;
+  poster: Blob;
+}): Promise<void> {
+  const link = parseVideoLink(url);
+  if ('error' in link) throw new Error(link.error);
+  const photoId = crypto.randomUUID();
+  const extension = poster.type === 'image/webp' ? 'webp' : poster.type === 'image/png' ? 'png' : 'jpg';
+  const storagePath = photoObjectPath(ownerId, eventId, albumId, photoId, extension);
+
+  const upload = await supabase.storage.from(PHOTOS_BUCKET).upload(storagePath, poster, {
+    cacheControl: PHOTO_CACHE_CONTROL_SECONDS,
+    contentType: poster.type || 'image/jpeg',
+    upsert: false,
+  });
+  if (upload.error) throw upload.error;
+
+  const insert = await supabase.from('photos').insert({
+    id: photoId,
+    album_id: albumId,
+    storage_path: storagePath,
+    thumb_path: null,
+    alt: title.trim().slice(0, 200) || 'Video',
+    video_url: link.url,
+  } as never);
+  if (insert.error) {
+    // No row, no use for the poster.
+    await supabase.storage.from(PHOTOS_BUCKET).remove([storagePath]);
+    throw insert.error;
   }
 }
 
@@ -1463,6 +1662,46 @@ async function fetchPlacementSources(photoIds: string[]): Promise<PlacementSourc
   return (data ?? []) as PlacementSource[];
 }
 
+/**
+ * The video link each row must carry into another album. A pasted link goes
+ * as it is. A video an import left in Dropbox is found through its album's
+ * folder, which the new album does not have, so it takes that folder along
+ * (`folder#video=name`). Rows that are not such videos are absent.
+ */
+async function portableVideoUrls(photoIds: string[]): Promise<Map<string, string>> {
+  const { data, error } = await supabase
+    .from('photos')
+    .select('id, album_id, storage_path, dropbox_name, video_url')
+    .in('id', photoIds);
+  // Before the video_url migration is applied: no links exist yet, so the
+  // only videos to carry are imported Dropbox ones - and those need the
+  // column to be written. Copy and Move must keep working for photos.
+  if (error?.code === '42703') return new Map();
+  if (error) throw error;
+  const rows = (data ?? []) as Pick<PhotoRecord, 'id' | 'album_id' | 'storage_path' | 'dropbox_name' | 'video_url'>[];
+  const result = new Map<string, string>();
+  const needFolders = rows.filter((row) => !row.video_url && row.dropbox_name);
+  const folders = new Map<string, string | null>();
+  if (needFolders.length > 0) {
+    const { data: albums } = await supabase
+      .from('albums')
+      .select('id, dropbox_folder_url')
+      .in('id', [...new Set(needFolders.map((row) => row.album_id))]);
+    for (const album of (albums ?? []) as Pick<AlbumRecord, 'id' | 'dropbox_folder_url'>[]) {
+      folders.set(album.id, album.dropbox_folder_url);
+    }
+  }
+  for (const row of rows) {
+    if (row.video_url) {
+      result.set(row.id, row.video_url);
+      continue;
+    }
+    const { dropboxVideo } = linkedVideoOf(row, folders.get(row.album_id));
+    if (dropboxVideo) result.set(row.id, folderVideoLink(dropboxVideo.folderUrl, dropboxVideo.fileName));
+  }
+  return result;
+}
+
 /** Files the destination album already shows; the same file appears once per album. */
 async function filesAlreadyIn(albumId: string, storagePaths: string[]): Promise<Set<string>> {
   const present = new Set<string>();
@@ -1494,6 +1733,7 @@ export async function copyPhotos({
   if (photoIds.length === 0) return { copied: 0, alreadyThere: 0 };
 
   const sources = await fetchPlacementSources(photoIds);
+  const videoUrls = await portableVideoUrls(photoIds);
   const present = await filesAlreadyIn(destinationAlbumId, sources.map((photo) => photo.storage_path));
   const seen = new Set<string>();
   const rows = sources
@@ -1510,6 +1750,8 @@ export async function copyPhotos({
       file_modified_at: photo.file_modified_at,
       // Same date as the original, so date sorting places it the same way.
       created_at: photo.created_at,
+      // A video kept elsewhere plays from the same place in its new album.
+      ...(videoUrls.has(photo.id) ? { video_url: videoUrls.get(photo.id) } : {}),
     }));
 
   if (rows.length > 0) {
@@ -1574,6 +1816,9 @@ export async function movePhotos({
 
   const paths = photos.map((photo) => photo.storage_path);
   const useCounts = await fileUseCounts(paths);
+  // A video kept elsewhere keeps playing from there in its new album.
+  const videoUrls = await portableVideoUrls(photos.map((photo) => photo.id));
+  const videoPatch = (id: string) => (videoUrls.has(id) ? { video_url: videoUrls.get(id) } : {});
   const present = await filesAlreadyIn(destinationAlbumId, paths);
 
   // 3. Move each photo - the original and, when present, its thumbnail
@@ -1591,7 +1836,10 @@ export async function movePhotos({
     // Shown in other albums too: those rows point at this file, so it stays
     // where it is and only this row changes album.
     if ((useCounts.get(photo.storage_path) ?? 0) > 1) {
-      const { error } = await supabase.from('photos').update({ album_id: destinationAlbumId }).eq('id', photo.id);
+      const { error } = await supabase
+        .from('photos')
+        .update({ album_id: destinationAlbumId, ...videoPatch(photo.id) } as never)
+        .eq('id', photo.id);
       if (error) throw new Error(`Failed to update database for photo ${photo.id}: ${error.message}`);
       continue;
     }
@@ -1621,7 +1869,7 @@ export async function movePhotos({
     // 3b. Update database record; on failure put both objects back
     const { error: updateError } = await supabase
       .from('photos')
-      .update({ album_id: destinationAlbumId, storage_path: newStoragePath, thumb_path: newThumbPath })
+      .update({ album_id: destinationAlbumId, storage_path: newStoragePath, thumb_path: newThumbPath, ...videoPatch(photo.id) } as never)
       .eq('id', photo.id);
 
     if (updateError) {

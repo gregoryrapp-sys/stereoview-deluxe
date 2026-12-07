@@ -20,6 +20,7 @@ import { uploadSbsPhoto, uploadSbsVideo } from '@/services/galleryService';
 import { convertSpatialToSbs } from '@/lib/spatial/convertSpatial';
 import { isHeifFile } from '@/lib/spatial/heifBoxes';
 import { ACCEPTED_TYPES, isAcceptedFile, isVideoFile } from '@/lib/media';
+import { inspectVideoFile, readFileRange, videoFileAdvice } from '@/lib/videoFileCheck';
 
 /**
  * Guided upload flow for an album.
@@ -43,6 +44,8 @@ interface QueuedFile {
   error?: string;
   /** Videos only: how much of the file has been sent, 0-100. */
   percent?: number;
+  /** Videos only: export advice from the file's header; null when it streams well. */
+  advice?: string | null;
 }
 
 type Step = 'select' | 'uploading' | 'summary';
@@ -117,14 +120,20 @@ export default function AlbumUploadDialog({
 
   const addFiles = (files: FileList | File[] | null) => {
     if (!files?.length) return;
-    setQueue((current) => [
-      ...current,
-      ...Array.from(files).map((file) => ({
-        id: `${file.name}:${file.size}:${file.lastModified}:${crypto.randomUUID()}`,
-        file,
-        status: 'pending' as const,
-      })),
-    ]);
+    const added = Array.from(files).map((file) => ({
+      id: `${file.name}:${file.size}:${file.lastModified}:${crypto.randomUUID()}`,
+      file,
+      status: 'pending' as const,
+    }));
+    setQueue((current) => [...current, ...added]);
+    // A few kilobytes of each video's header: will it start quickly when streamed?
+    for (const item of added) {
+      if (!isVideoFile(item.file)) continue;
+      void inspectVideoFile(readFileRange(item.file), item.file.size).then((facts) => {
+        const advice = videoFileAdvice(facts);
+        if (advice) setQueue((current) => current.map((q) => (q.id === item.id ? { ...q, advice } : q)));
+      });
+    }
   };
 
   // Drag and drop onto the dialog. A drop anywhere else in the window would
@@ -312,30 +321,35 @@ export default function AlbumUploadDialog({
                 <ScrollArea className="h-48 rounded-md border">
                   <ul className="divide-y">
                     {queue.map((item) => (
-                      <li key={item.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                        <ImagePlus className="h-4 w-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate">{item.file.name}</span>
-                        {isHeifFile(item.file) && (
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                            Spatial
+                      <li key={item.id} className="px-3 py-2 text-sm">
+                        <div className="flex items-center gap-2">
+                          <ImagePlus className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate">{item.file.name}</span>
+                          {isHeifFile(item.file) && (
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              Spatial
+                            </span>
+                          )}
+                          {isVideoFile(item.file) && (
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              Video
+                            </span>
+                          )}
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {formatBytes(item.file.size)}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => removeFile(item.id)}
+                            aria-label={`Remove ${item.file.name}`}
+                            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        {item.advice && (
+                          <p className="mt-1 pl-6 text-xs text-amber-600 dark:text-amber-400">{item.advice}</p>
                         )}
-                        {isVideoFile(item.file) && (
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                            Video
-                          </span>
-                        )}
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {formatBytes(item.file.size)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeFile(item.id)}
-                          aria-label={`Remove ${item.file.name}`}
-                          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
                       </li>
                     ))}
                   </ul>

@@ -22,6 +22,8 @@
  * a partial result, and nothing here ever logs a secret.
  */
 
+import { isVideoName } from "./videoMedia.ts";
+
 const TOKEN_ENDPOINT = "https://api.dropboxapi.com/oauth2/token";
 const RPC_ENDPOINT = "https://api.dropboxapi.com/2";
 const CONTENT_ENDPOINT = "https://content.dropboxapi.com/2";
@@ -191,6 +193,10 @@ export function isImageEntry(entry: DropboxEntry): boolean {
   );
 }
 
+export function isVideoEntry(entry: DropboxEntry): boolean {
+  return entry[".tag"] === "file" && isVideoName(entry.name);
+}
+
 /**
  * Lists every entry in a shared folder, following pagination to the end.
  *
@@ -229,6 +235,15 @@ export async function getSharedLinkMetadata(
     url: folderUrl,
     path: `/${fileName}`,
   });
+}
+
+/**
+ * A streamable link to a file in the CONNECTED account's own Dropbox, valid
+ * four hours. Its host answers range requests with CORS allowed, so a browser
+ * can play (and seek) a video straight from Dropbox.
+ */
+export async function getTemporaryLink(path: string): Promise<{ link: string }> {
+  return await dropboxRpc("/files/get_temporary_link", { path });
 }
 
 /** Streams one file out of a shared folder. The response body is not buffered here. */

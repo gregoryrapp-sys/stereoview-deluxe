@@ -1,6 +1,14 @@
 import type { ListingStatus } from '@/hooks/useDropboxListing';
 
-const plural = (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "9 photos", "30 photos · 7 videos", "7 videos". */
+function itemsLabel(total: number, videos: number): string {
+  const photos = total - videos;
+  if (videos <= 0) return plural(total, 'photo', 'photos');
+  if (photos <= 0) return plural(videos, 'video', 'videos');
+  return `${plural(photos, 'photo', 'photos')} · ${plural(videos, 'video', 'videos')}`;
+}
 
 /**
  * The photo count under an album title, never a number that is about to change:
@@ -13,8 +21,11 @@ export function photoCountLabel({
   total,
   status = 'ready',
   previewsSettled,
+  videos = 0,
 }: {
   total: number;
+  /** How many of `total` are videos. */
+  videos?: number;
   status?: ListingStatus;
   /** Dropbox previews fetched (or failed) so far; omitted for stored photos. */
   previewsSettled?: number;
@@ -23,5 +34,5 @@ export function photoCountLabel({
   if (status === 'error') return { count: 'Photos could not be listed', progress: null };
   const progress =
     previewsSettled !== undefined && previewsSettled < total ? `previews ${previewsSettled} of ${total}` : null;
-  return { count: plural(total), progress };
+  return { count: itemsLabel(total, videos), progress };
 }
