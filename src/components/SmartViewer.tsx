@@ -469,7 +469,10 @@ function StereoSmartViewer({
     <button
       onClick={(e) => { e.stopPropagation(); onClose(); }}
       data-viewer-control
-      className={cn('absolute right-4 top-4', roundButton, controlVisibility)}
+      // Always there and always tappable: while the other controls are hidden
+      // it stays as a dim X, so one tap closes instead of the first tap only
+      // bringing the controls back.
+      className={cn('absolute right-4 top-4', roundButton, showControls ? 'opacity-100' : 'opacity-40')}
       aria-label="Close"
     >
       <X className="h-6 w-6" />
@@ -728,46 +731,14 @@ function StereoSmartViewer({
     </div>
   );
 
-  // Caption: the photo's name and its place in the album ("2 / 9"), compact,
-  // at the top between Share and Close, and only while the controls show.
-  // In side-by-side it is drawn once per eye, at the same spot in each half,
-  // so in a headset it fuses into one label instead of straddling the seam.
-  const captionName = photoDisplayName(photo.alt);
-  const counter = photos.length > 1 ? `${photoIndex + 1} / ${photos.length}` : null;
-  const captionPill = (
-    <span className="flex min-w-0 max-w-full items-center gap-2 rounded-full bg-black/45 px-3 py-1 text-xs text-white/90 backdrop-blur-sm">
-      {captionName && <span className="truncate">{captionName}</span>}
-      {counter && <span className="shrink-0 tabular-nums text-white/60">{counter}</span>}
-    </span>
-  );
-  // Close to the top edge, above the round buttons' centre line.
-  const captionTop = 'top-2';
-  const caption = (captionName || counter) && (
-    mode === 'stereo' ? (
-      <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 flex transition-opacity duration-200', captionTop, controlVisibility)}>
-        {/* Each half keeps clear of the round buttons (and the loading spinner) in its outer corner. */}
-        <div className="flex w-1/2 justify-center px-24">{captionPill}</div>
-        <div className="flex w-1/2 justify-center px-24">{captionPill}</div>
-      </div>
-    ) : (
-      <div className={cn('pointer-events-none absolute inset-x-0 flex justify-center px-24 transition-opacity duration-200', captionTop, controlVisibility)}>
-        {captionPill}
-      </div>
-    )
-  );
-
   // Rotate hint: upright on a phone or tablet the viewer shows one eye, so a
-  // small turning-phone graphic suggests going sideways for 3D. It comes and
-  // goes with the other controls; never on a desktop, where a tall window is
-  // not something to rotate.
+  // turning-phone graphic at the top says to go sideways for 3D. It stays up
+  // (it does not fade with the controls) and sits in the black band above the
+  // picture, between Share and Close. Never on a desktop, where a tall window
+  // is not something to rotate.
   const rotateHint = mode === '2d' && touchDevice && (
-    <div
-      className={cn(
-        'pointer-events-none absolute inset-x-0 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] flex justify-center transition-opacity duration-200',
-        controlVisibility,
-      )}
-    >
-      <span className="flex items-center gap-2 rounded-full bg-black/45 py-1.5 pl-2 pr-3.5 text-xs text-white/90 backdrop-blur-sm">
+    <div className="pointer-events-none absolute inset-x-0 top-[1.375rem] flex justify-center px-20">
+      <span className="flex items-center gap-2 rounded-full bg-black/55 py-1.5 pl-2 pr-3.5 text-xs text-white/90 backdrop-blur-sm">
         <RotatePhoneGraphic className="h-6 w-6" />
         Rotate for 3D
       </span>
@@ -804,7 +775,6 @@ function StereoSmartViewer({
         {closeButton}
         {shareButton}
         {flipButton}
-        {caption}
         {rotateHint}
         {bottomLeftBar}
         {navButtons}
@@ -846,7 +816,6 @@ function StereoSmartViewer({
       {closeButton}
       {shareButton}
       {flipButton}
-      {caption}
       {bottomLeftBar}
       {navButtons}
       {zoomBadge}

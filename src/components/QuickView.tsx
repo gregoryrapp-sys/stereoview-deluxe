@@ -96,8 +96,9 @@ export default function QuickViewProvider({ children }: { children: ReactNode })
     for (const item of list) URL.revokeObjectURL(item.src);
   }, []);
 
-  const close = useCallback(async () => {
-    await exitPhotoFullscreen();
+  // Close at once; the fullscreen exit is not awaited, so it cannot stall the X.
+  const close = useCallback(() => {
+    void exitPhotoFullscreen();
     setIndex(null);
     setItems((current) => {
       releaseAll(current);
