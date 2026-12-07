@@ -15,13 +15,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAuth } from '@/contexts/AuthContext';
 import PinGate from '@/components/PinGate';
 import { fetchGallery, type LockedInfo } from '@/lib/accessGrant';
-import { fetchDropboxThumbnailBlob, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
+import { fetchDropboxFolderCover, fetchDropboxThumbnailBlob, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
 import SmartViewer from '@/components/SmartViewer';
 import ShareLinkButton from '@/components/ShareLinkButton';
-import { COLLECTION_SORT_OPTIONS, getCoverPhoto } from '@/lib/galleryUtils';
+import { COLLECTION_SORT_OPTIONS, getCoverPhoto, albumDefaultCoverKey } from '@/lib/galleryUtils';
 import { exitPhotoFullscreen } from '@/lib/fullscreen';
 import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
@@ -114,7 +114,8 @@ export default function PublicProfile() {
     if (!data) return;
 
     const fetchCovers = async () => {
-      const coversToFetch: { id: string; folderUrl: string; imageName: string }[] = [];
+      // imageName null: no cover chosen, so the folder's first photo stands in.
+      const coversToFetch: { id: string; folderUrl: string; imageName: string | null }[] = [];
 
       // Event covers
       data.events.forEach(event => {
@@ -143,15 +144,28 @@ export default function PublicProfile() {
         }
       });
 
+      // Album tiles are shown only on an event page; the stand-ins cost a
+      // listing each, so only for that event's albums.
+      const openEvent = !albumSlug ? data.events.find((event) => event.slug === eventSlug) : undefined;
+      if (openEvent) {
+        data.albums.forEach((album) => {
+          if (album.event_id === openEvent.id && isLiveDropboxAlbum(album) && !album.dropbox_cover_image_name && album.dropbox_folder_url) {
+            coversToFetch.push({ id: albumDefaultCoverKey(album.id), folderUrl: album.dropbox_folder_url, imageName: null });
+          }
+        });
+      }
+
       if (coversToFetch.length === 0) return;
 
       const objectUrls: string[] = [];
       const results = await Promise.allSettled(
         coversToFetch.map(async (item) => {
-          const blob = await fetchDropboxThumbnailBlob({ folderUrl: item.folderUrl, fileName: item.imageName });
+          const name = item.imageName ?? (await fetchDropboxFolderCover(item.folderUrl))?.name;
+          if (!name) return { id: item.id, src: '', name: '' };
+          const blob = await fetchDropboxThumbnailBlob({ folderUrl: item.folderUrl, fileName: name });
           const src = URL.createObjectURL(blob);
           objectUrls.push(src);
-          return { id: item.id, src, name: item.imageName };
+          return { id: item.id, src, name };
         })
       );
 
@@ -185,7 +199,7 @@ export default function PublicProfile() {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [data]);
+  }, [data, eventSlug, albumSlug]);
 
   const selectedEvent = useMemo(
     () => data?.events.find((event) => event.slug === eventSlug) ?? null,
@@ -541,6 +555,11 @@ export default function PublicProfile() {
 
               if (isLiveDropboxAlbum(a) && a.dropbox_cover_image_name) {
                 const coverInfo = dropboxCoverUrls[`album:${a.id}`];
+                if (coverInfo) {
+                  cover = { id: `album-cover-${a.id}`, src: coverInfo.src, alt: coverInfo.name };
+                }
+              } else if (isLiveDropboxAlbum(a)) {
+                const coverInfo = dropboxCoverUrls[albumDefaultCoverKey(a.id)];
                 if (coverInfo) {
                   cover = { id: `album-cover-${a.id}`, src: coverInfo.src, alt: coverInfo.name };
                 }
