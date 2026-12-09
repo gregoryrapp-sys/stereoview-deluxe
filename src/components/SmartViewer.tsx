@@ -16,7 +16,7 @@ import { formatDuration, isVideoPhoto, photoDisplayName } from '@/lib/media';
 import { useSbsVideo } from '@/hooks/useSbsVideo';
 import { usePreloadVideoStarts, useVideoSource } from '@/hooks/useVideoSource';
 import { MAX_SEPARATION_STEPS, separationOffsetPx, useEyeSeparation } from '@/hooks/useEyeSeparation';
-import { EyesIcon } from '@/components/EyesIcon';
+import { SeparationIcon } from '@/components/SeparationIcon';
 import { useAlbumFlip } from '@/hooks/useAlbumFlip';
 import type { AlbumRecord } from '@/types/database';
 import EmbeddedVideoViewer from '@/components/EmbeddedVideoViewer';
@@ -665,11 +665,11 @@ function StereoSmartViewer({
         aria-label="Move the pictures closer together"
         title="Closer together (−)"
       >
-        <EyesIcon direction="in" className="h-7 w-[4.25rem]" />
+        <SeparationIcon direction="in" className="h-8 w-16" />
       </button>
       <button
         onClick={separation.reset}
-        className="min-w-[2.25rem] rounded-full px-1 py-2 text-center text-xs font-medium tabular-nums text-white/80 drop-shadow"
+        className="min-w-[2.5rem] rounded-full px-1 py-2 text-center text-lg font-bold tabular-nums text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]"
         aria-label={`Picture spacing ${separationLabel}. Tap to reset`}
         title="Picture spacing: negative is closer, positive is farther. Tap to reset"
       >
@@ -682,7 +682,7 @@ function StereoSmartViewer({
         aria-label="Move the pictures farther apart"
         title="Farther apart (+)"
       >
-        <EyesIcon direction="out" className="h-7 w-[4.25rem]" />
+        <SeparationIcon direction="out" className="h-8 w-16" />
       </button>
     </div>
   );
