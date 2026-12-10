@@ -34,7 +34,29 @@ function tap(hook: Hook, x = 500) {
   act(() => { hook.result.current.handleTouchEnd(end(x, 250)); });
 }
 
+const two = (a: number, b: number) => ({ touches: [t(a, 250), t(b, 250)] }) as unknown as TouchEventLike;
+
+// Spread two fingers from 100px apart to `distance` apart.
+function pinch(hook: Hook, distance: number) {
+  act(() => { hook.result.current.handleTouchStart(two(450, 550)); });
+  act(() => { hook.result.current.handleTouchMove(two(500 - distance / 2, 500 + distance / 2)); });
+}
+
 describe('useStereoGestures', () => {
+  it('pinch stops at 10x by default', () => {
+    const { hook } = setup();
+    pinch(hook, 3000); // 30x asked for
+    expect(hook.result.current.scale).toBe(10);
+  });
+
+  it('pinch stops at the maxScale given (photos: 20x)', () => {
+    const hook = renderHook(() => useStereoGestures(vi.fn(), vi.fn(), 1000, 500, false, { maxScale: 20 }));
+    pinch(hook, 1500);
+    expect(hook.result.current.scale).toBe(15);
+    pinch(hook, 3000);
+    expect(hook.result.current.scale).toBe(20);
+  });
+
   it('regression: four rapid swipes all navigate, with no accidental zoom', () => {
     vi.useFakeTimers();
     const { hook, onLeft } = setup();

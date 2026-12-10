@@ -58,6 +58,13 @@ const SHARE_EXTENSIONS: Record<string, string> = {
 /** Nudge step in source pixels; Shift multiplies it. */
 /** Controls hide this long after the last interaction. */
 const CONTROLS_AUTO_HIDE_MS = 3000;
+/**
+ * Pinch limits. A photo is drawn from its full original, so deep zoom still
+ * shows real detail; a video eye is about 1920x1080, where more zoom only
+ * magnifies blur.
+ */
+const PHOTO_MAX_ZOOM = 20;
+const VIDEO_MAX_ZOOM = 10;
 /** The sharp eyes fade in over the placeholder this fast. */
 const FADE_MS = 200;
 /** Loads shorter than this show no spinner at all. */
@@ -246,6 +253,7 @@ function StereoSmartViewer({
     // (at normal size) closes the viewer, as it always has there.
     singleEye: mode === '2d',
     onSwipeDown: mode === '2d' ? onClose : undefined,
+    maxScale: isVideo ? VIDEO_MAX_ZOOM : PHOTO_MAX_ZOOM,
   });
 
   // Rotating between portrait and landscape changes what one eye is; start
