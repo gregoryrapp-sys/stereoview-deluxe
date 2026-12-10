@@ -21,8 +21,7 @@ import { MAX_SEPARATION_STEPS, separationOffsetPx, useEyeSeparation } from '@/ho
 import { SeparationIcon } from '@/components/SeparationIcon';
 import { useAlbumFlip } from '@/hooks/useAlbumFlip';
 import type { AlbumRecord } from '@/types/database';
-import EmbeddedVideoViewer from '@/components/EmbeddedVideoViewer';
-import { isEmbeddedVideoLink, parseVideoLink, videoLinkSiteName } from '../../supabase/functions/_shared/videoLinks';
+import { parseVideoLink, videoLinkSiteName } from '../../supabase/functions/_shared/videoLinks';
 
 interface SmartViewerProps {
   photo: Photo;
@@ -63,32 +62,7 @@ const FADE_MS = 200;
 /** Loads shorter than this show no spinner at all. */
 const SPINNER_DELAY_MS = 300;
 
-/**
- * A pasted YouTube / Vimeo / Google Drive link plays in that site's own
- * player; everything else - photos, uploaded videos, Dropbox videos, links to
- * video files on any host - in the side-by-side viewer below.
- */
-export default function SmartViewer(props: SmartViewerProps) {
-  const galleryPhoto = props.photo as GalleryPhoto;
-  const embedded = galleryPhoto.videoLink ? parseVideoLink(galleryPhoto.videoLink) : null;
-  if (embedded && !('error' in embedded) && isEmbeddedVideoLink(embedded)) {
-    return (
-      <EmbeddedVideoViewer
-        link={embedded}
-        title={photoDisplayName(galleryPhoto.alt) || "Video"}
-        position={props.photos.length > 1 ? `${props.photoIndex + 1} / ${props.photos.length}` : undefined}
-        onClose={props.onClose}
-        onPrevious={props.onPrevious}
-        onNext={props.onNext}
-        hasPrevious={props.hasPrevious}
-        hasNext={props.hasNext}
-      />
-    );
-  }
-  return <StereoSmartViewer {...props} />;
-}
-
-function StereoSmartViewer({
+export default function SmartViewer({
   photo,
   photos,
   photoIndex,

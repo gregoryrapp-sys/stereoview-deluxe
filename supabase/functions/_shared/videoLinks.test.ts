@@ -7,34 +7,23 @@ const kind = (url: string) => {
 };
 
 describe("parseVideoLink", () => {
-  it("recognises YouTube in its usual forms", () => {
-    for (const url of [
-      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10",
-      "https://youtu.be/dQw4w9WgXcQ",
-      "https://m.youtube.com/watch?v=dQw4w9WgXcQ",
-      "https://www.youtube.com/shorts/dQw4w9WgXcQ",
-      "https://www.youtube.com/embed/dQw4w9WgXcQ",
+  it("refuses YouTube, Vimeo and Google Drive: no file, so no eye split", () => {
+    for (const [url, site] of [
+      ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10", "YouTube"],
+      ["https://youtu.be/dQw4w9WgXcQ", "YouTube"],
+      ["https://m.youtube.com/watch?v=dQw4w9WgXcQ", "YouTube"],
+      ["https://www.youtube.com/shorts/dQw4w9WgXcQ", "YouTube"],
+      ["https://www.youtube.com/embed/dQw4w9WgXcQ", "YouTube"],
+      ["https://vimeo.com/76979871", "Vimeo"],
+      ["https://vimeo.com/76979871/abc123ef", "Vimeo"],
+      ["https://player.vimeo.com/video/76979871", "Vimeo"],
+      ["https://drive.google.com/file/d/1AbC_dEf/view?usp=sharing", "Google Drive"],
+      ["https://drive.google.com/open?id=1AbC_dEf", "Google Drive"],
     ]) {
-      const link = parseVideoLink(url);
-      expect(link).toMatchObject({ kind: "youtube", id: "dQw4w9WgXcQ" });
+      const result = kind(url);
+      expect(result).toMatch(new RegExp(`^error: ${site} videos cannot be shown in 3D`));
+      expect(result).toMatch(/Dropbox file link/);
     }
-    expect(parseVideoLink("https://youtu.be/dQw4w9WgXcQ")).toMatchObject({
-      embedUrl: expect.stringContaining("youtube-nocookie.com/embed/dQw4w9WgXcQ"),
-      thumbnailUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
-    });
-  });
-
-  it("recognises Vimeo, keeping an unlisted video's key", () => {
-    expect(parseVideoLink("https://vimeo.com/76979871")).toMatchObject({ kind: "vimeo", id: "76979871" });
-    const unlisted = parseVideoLink("https://vimeo.com/76979871/abc123ef");
-    expect(unlisted).toMatchObject({ embedUrl: expect.stringContaining("h=abc123ef") });
-  });
-
-  it("recognises Google Drive files", () => {
-    expect(parseVideoLink("https://drive.google.com/file/d/1AbC_dEf/view?usp=sharing")).toMatchObject({
-      kind: "gdrive",
-      embedUrl: "https://drive.google.com/file/d/1AbC_dEf/preview",
-    });
   });
 
   it("treats Dropbox file links apart and refuses folder links", () => {

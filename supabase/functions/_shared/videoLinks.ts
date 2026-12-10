@@ -8,18 +8,20 @@
  * - `dropbox`: a Dropbox file link. Played from Dropbox's download host,
  *   which allows streaming and drawing (the link itself redirects without
  *   allowing it, so the address is resolved first - video-links `resolve`).
- * - `youtube`, `vimeo`, `gdrive`: streaming sites. They only play inside
- *   their own player, so they are shown in it, whole, without our zoom.
+ *
+ * YouTube, Vimeo and Google Drive links are refused. Those sites play only in
+ * their own sealed player and never hand out the file, so the app cannot
+ * split the eyes, zoom or pan - and this is a stereo viewer, not a plain
+ * video player.
  */
 
 export type VideoLink =
   | { kind: "file"; url: string }
-  | { kind: "dropbox"; url: string }
-  | { kind: "youtube"; url: string; id: string; embedUrl: string; thumbnailUrl: string }
-  | { kind: "vimeo"; url: string; id: string; embedUrl: string }
-  | { kind: "gdrive"; url: string; id: string; embedUrl: string };
+  | { kind: "dropbox"; url: string };
 
-export type EmbeddedVideoLink = Extract<VideoLink, { kind: "youtube" | "vimeo" | "gdrive" }>;
+const NO_STEREO =
+  "videos cannot be shown in 3D here: the site plays them only in its own player and never gives out the file, " +
+  "so the two eyes cannot be split. Use a Dropbox file link (Share → Copy link) or a direct link to the .mp4 / .mov file.";
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -91,25 +93,9 @@ export function parseVideoLink(input: string): VideoLink | { error: string } {
   if (url.username || url.password) return { error: "Addresses with a user name or password are not accepted." };
   const href = url.toString();
 
-  const yt = youtubeId(url);
-  if (yt) {
-    return {
-      kind: "youtube",
-      url: href,
-      id: yt,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&playsinline=1&rel=0`,
-      thumbnailUrl: `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`,
-    };
-  }
-  const vm = vimeo(url);
-  if (vm) {
-    const hash = vm.hash ? `&h=${vm.hash}` : "";
-    return { kind: "vimeo", url: href, id: vm.id, embedUrl: `https://player.vimeo.com/video/${vm.id}?autoplay=1${hash}` };
-  }
-  const drive = driveId(url);
-  if (drive) {
-    return { kind: "gdrive", url: href, id: drive, embedUrl: `https://drive.google.com/file/d/${drive}/preview` };
-  }
+  if (youtubeId(url)) return { error: `YouTube ${NO_STEREO}` };
+  if (vimeo(url)) return { error: `Vimeo ${NO_STEREO}` };
+  if (driveId(url)) return { error: `Google Drive ${NO_STEREO}` };
   if (isDropboxFileUrl(url)) return { kind: "dropbox", url: href };
   if (/(^|\.)dropbox\.com$/i.test(url.hostname)) {
     return { error: "This Dropbox address is not a link to one file. In Dropbox, use Share → Copy link on the video." };
@@ -117,24 +103,10 @@ export function parseVideoLink(input: string): VideoLink | { error: string } {
   return { kind: "file", url: href };
 }
 
-export function isEmbeddedVideoLink(link: VideoLink): link is EmbeddedVideoLink {
-  return link.kind === "youtube" || link.kind === "vimeo" || link.kind === "gdrive";
-}
-
-/** "YouTube", "Vimeo", or the site's host name: for "Open on …". */
+/** "Dropbox", or the site's host name: for "Open on …". */
 export function videoLinkSiteName(link: VideoLink): string {
-  switch (link.kind) {
-    case "youtube":
-      return "YouTube";
-    case "vimeo":
-      return "Vimeo";
-    case "gdrive":
-      return "Google Drive";
-    case "dropbox":
-      return "Dropbox";
-    default:
-      return new URL(link.url).hostname.replace(/^www\./, "");
-  }
+  if (link.kind === "dropbox") return "Dropbox";
+  return new URL(link.url).hostname.replace(/^www\./, "");
 }
 
 /** Same list as videoMedia.ts VIDEO_EXTENSIONS (kept import-free for the app). */

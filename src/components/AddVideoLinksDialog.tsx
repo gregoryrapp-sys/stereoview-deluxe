@@ -13,11 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { addVideoLink, albumVideoLinks } from '@/services/galleryService';
 import { makeVideoLinkPoster } from '@/lib/videoLinkPoster';
-import {
-  isEmbeddedVideoLink,
-  parseVideoLink,
-  videoLinkSiteName,
-} from '../../supabase/functions/_shared/videoLinks';
+import { parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
 
 interface AddVideoLinksDialogProps {
   open: boolean;
@@ -42,9 +38,10 @@ function linesOf(text: string): string[] {
 }
 
 /**
- * Adds videos that play from links: a video file on any https host, a
- * Dropbox file link, YouTube, Vimeo or Google Drive. Each becomes an album
- * item with a poster; the video itself stays where it is.
+ * Adds videos that play from links: a video file on any https host or a
+ * Dropbox file link, in the stereo viewer (eyes split, zoom, pan). Each
+ * becomes an album item with a poster; the video itself stays where it is.
+ * YouTube, Vimeo and Google Drive are refused (see videoLinks.ts).
  */
 export default function AddVideoLinksDialog({ open, onOpenChange, albumId, eventId, ownerId, onAdded }: AddVideoLinksDialogProps) {
   const [text, setText] = useState('');
@@ -84,9 +81,7 @@ export default function AddVideoLinksDialog({ open, onOpenChange, albumId, event
         added += 1;
         set(index, {
           status: 'done',
-          note: isEmbeddedVideoLink(link)
-            ? `${poster.title} · plays in ${videoLinkSiteName(link)}'s player (no zoom)`
-            : `${poster.title} · plays here with zoom`,
+          note: `${poster.title} · plays here in 3D with zoom`,
         });
       } catch (error) {
         set(index, { status: 'failed', note: error instanceof Error ? error.message : 'Could not add this link' });
@@ -126,18 +121,17 @@ export default function AddVideoLinksDialog({ open, onOpenChange, albumId, event
             onChange={(event) => setText(event.target.value)}
             rows={5}
             disabled={running}
-            placeholder={'https://www.dropbox.com/scl/fi/…/concert.mp4?rlkey=…&dl=0\nhttps://www.youtube.com/watch?v=…\nhttps://example.com/videos/clip.mp4'}
+            placeholder={'https://www.dropbox.com/scl/fi/…/concert.mp4?rlkey=…&dl=0\nhttps://example.com/videos/clip.mp4'}
             className="font-mono text-xs"
           />
           <ul className="space-y-1 text-xs text-muted-foreground">
             <li>
-              <strong className="font-medium text-foreground">Zoom, pan and 3D split:</strong> Dropbox file
-              links (Share → Copy link) and direct links to .mp4 / .mov files on any website.
+              <strong className="font-medium text-foreground">Accepted:</strong> Dropbox file links (Share →
+              Copy link) and direct links to .mp4 / .mov files on any website. They play in 3D with zoom and pan.
             </li>
             <li>
-              <strong className="font-medium text-foreground">Shown whole, in the site’s player:</strong>{' '}
-              YouTube, Vimeo and Google Drive. These sites do not hand out the video file, so zoom is not
-              possible.
+              <strong className="font-medium text-foreground">Not accepted:</strong> YouTube, Vimeo and Google
+              Drive. These sites never give out the video file, so the two eyes cannot be split.
             </li>
           </ul>
         </div>

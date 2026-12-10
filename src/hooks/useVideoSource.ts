@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchDropboxStreamUrl, resolveDropboxVideoLink, type GalleryPhoto } from '@/services/galleryService';
 import { isVideoPhoto } from '@/lib/media';
-import { isEmbeddedVideoLink, parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
+import { parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
 
 /**
  * Where a video item plays from, and whether its host lets us read the frames.
@@ -14,8 +14,8 @@ import { isEmbeddedVideoLink, parseVideoLink } from '../../supabase/functions/_s
  * - Any other pasted link plays as it is. Frames are drawn into the eye
  *   canvases either way; `cors` only says whether the element may ask for
  *   them with CORS (asking a host that does not allow it fails the load).
- * - YouTube / Vimeo / Google Drive links never come here: they play in their
- *   own embedded player (see EmbeddedVideoViewer).
+ * - YouTube / Vimeo / Google Drive links are refused (see videoLinks.ts):
+ *   their sites never hand out the file, so the eyes could not be split.
  */
 export interface VideoSource {
   src: string;
@@ -50,7 +50,6 @@ export async function resolveVideoSource(photo: GalleryPhoto): Promise<VideoSour
   if (photo.videoLink) {
     const link = parseVideoLink(photo.videoLink);
     if ('error' in link) throw new Error(link.error);
-    if (isEmbeddedVideoLink(link)) throw new Error('This video plays in its own site’s player.');
     if (link.kind === 'dropbox') return { src: await resolveDropboxVideoLink(link.url), cors: true };
     return { src: link.url, cors: await allowsCors(link.url) };
   }
@@ -103,7 +102,7 @@ export function useVideoSource(
  * video itself: these files run to hundreds of megabytes.
  */
 export function usePreloadVideoStarts(items: GalleryPhoto[]): void {
-  const videos = items.filter((item) => isVideoPhoto(item) && !isEmbedded(item));
+  const videos = items.filter((item) => isVideoPhoto(item));
   const keys = videos.map(videoSourceKey).filter(Boolean).join('\n\n');
 
   useEffect(() => {
@@ -133,11 +132,4 @@ export function usePreloadVideoStarts(items: GalleryPhoto[]): void {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys]);
-}
-
-/** A pasted YouTube / Vimeo / Google Drive link: plays in that site's own player. */
-export function isEmbedded(photo: GalleryPhoto): boolean {
-  if (!photo.videoLink) return false;
-  const link = parseVideoLink(photo.videoLink);
-  return !('error' in link) && isEmbeddedVideoLink(link);
 }

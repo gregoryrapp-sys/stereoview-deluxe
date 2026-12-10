@@ -30,7 +30,7 @@ export interface GalleryPhoto extends Photo {
   extension?: string; // File extension (lowercase, without dot) when available
   /** A video in a Dropbox folder (live, or left there by an import): streamed from Dropbox, never through us. */
   dropboxVideo?: { folderUrl: string; fileName: string };
-  /** A pasted video link (any https host, YouTube, Vimeo, Google Drive, a Dropbox file). */
+  /** A pasted video link (a video file on any https host, or a Dropbox file). */
   videoLink?: string;
   /** Live Dropbox: the grid preview is still being fetched. */
   thumbPending?: boolean;
@@ -952,8 +952,8 @@ export async function albumVideoLinks(albumId: string): Promise<Set<string>> {
 }
 
 /**
- * Adds a video that plays from a link (any https host, YouTube, Vimeo,
- * Google Drive, a Dropbox file). Nothing of the video is stored: the row's
+ * Adds a video that plays from a link (a video file on any https host, or a
+ * Dropbox file). Nothing of the video is stored: the row's
  * file is its poster, so it sorts, copies, moves and deletes like a photo.
  */
 export async function addVideoLink({

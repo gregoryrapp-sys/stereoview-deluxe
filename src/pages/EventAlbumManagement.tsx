@@ -1580,8 +1580,8 @@ export default function EventAlbumManagement() {
                         Upload SBS Stereo Photos and Videos
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Upload side-by-side photos and videos, or add links to videos stored elsewhere (Dropbox,
-                        YouTube, Vimeo, any website). Photos and videos can be mixed in one album.
+                        Upload side-by-side photos and videos, or add links to video files stored elsewhere
+                        (Dropbox, any website). Photos and videos can be mixed in one album.
                       </p>
                     </div>
                     {/* The upload flow owns its own pending files. Previously the
