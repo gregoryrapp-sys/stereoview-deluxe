@@ -5,10 +5,9 @@ import { videoLinkSiteName } from '../../supabase/functions/_shared/videoLinks';
 /**
  * The poster and a default name for a pasted video link, made in the browser
  * (nothing on our server fetches other sites):
- * - YouTube / Vimeo: the site's own thumbnail and title (both allow it);
  * - a Dropbox file link: a frame from the video, via its download address;
  * - a video file on any other host: a frame from it, if the host allows it;
- * - otherwise (Google Drive, hosts that refuse): a drawn stand-in.
+ * - otherwise (hosts that refuse): a drawn stand-in.
  */
 export interface LinkPoster {
   blob: Blob;
@@ -33,15 +32,6 @@ async function okBlob(fetcher: typeof fetch, url: string): Promise<Blob | null> 
   }
 }
 
-async function oembedTitle(fetcher: typeof fetch, endpoint: string): Promise<{ title?: string; thumbnail_url?: string }> {
-  try {
-    const response = await fetcher(endpoint);
-    return response.ok ? await response.json() : {};
-  } catch {
-    return {};
-  }
-}
-
 /** "Robert-Plant-Spatial" from ".../Robert-Plant-Spatial.mp4?x=1". */
 export function nameFromUrl(url: string): string {
   try {
@@ -56,38 +46,11 @@ export async function makeVideoLinkPoster(link: VideoLink, deps: LinkPosterDeps 
   const site = videoLinkSiteName(link);
   const fallbackTitle = nameFromUrl(link.url) || `${site} video`;
 
-  switch (link.kind) {
-    case 'youtube': {
-      const info = await oembedTitle(
-        deps.fetch,
-        `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link.url)}`,
-      );
-      // maxresdefault is missing for some videos; hqdefault always exists.
-      const blob =
-        (await okBlob(deps.fetch, `https://i.ytimg.com/vi/${link.id}/maxresdefault.jpg`)) ??
-        (await okBlob(deps.fetch, link.thumbnailUrl));
-      return { blob: blob ?? (await deps.placeholder(site)), title: info.title || 'YouTube video' };
-    }
-    case 'vimeo': {
-      const info = await oembedTitle(
-        deps.fetch,
-        `https://vimeo.com/api/oembed.json?width=1280&url=${encodeURIComponent(link.url)}`,
-      );
-      const blob = info.thumbnail_url ? await okBlob(deps.fetch, info.thumbnail_url) : null;
-      return { blob: blob ?? (await deps.placeholder(site)), title: info.title || 'Vimeo video' };
-    }
-    case 'dropbox':
-    case 'file': {
-      try {
-        const url = link.kind === 'dropbox' ? await deps.resolveDropbox(link.url) : link.url;
-        return { blob: (await deps.frame(url)).blob, title: fallbackTitle };
-      } catch {
-        return { blob: await deps.placeholder(site), title: fallbackTitle };
-      }
-    }
-    default:
-      // Drive addresses end in /view or /preview, not the file's name.
-      return { blob: await deps.placeholder(site), title: `${site} video` };
+  try {
+    const url = link.kind === 'dropbox' ? await deps.resolveDropbox(link.url) : link.url;
+    return { blob: (await deps.frame(url)).blob, title: fallbackTitle };
+  } catch {
+    return { blob: await deps.placeholder(site), title: fallbackTitle };
   }
 }
 
