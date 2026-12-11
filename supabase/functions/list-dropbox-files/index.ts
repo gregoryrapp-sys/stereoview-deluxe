@@ -139,7 +139,12 @@ async function handler(req: Request) {
     // promise an order, so the old `photos[0]` could pick a different photo on
     // each call. A-Z also matches the app's default photo sort.
     if (coverOnly) {
-      const first = [...imageFiles].sort((a, b) => a.name.localeCompare(b.name))[0];
+      const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+      // A folder holding only videos still gets a cover - its first video's
+      // poster - for callers that can show one (they ask with includeVideos).
+      const first =
+        [...imageFiles].sort(byName)[0] ??
+        (includeVideos ? entries.filter(isVideoEntry).sort(byName)[0] : undefined);
       if (!first) {
         return new Response(JSON.stringify(null), {
           status: 200,

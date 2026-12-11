@@ -1,5 +1,6 @@
 import { makeSbsVideoThumbnail } from '@/lib/makeThumbnail';
-import { fetchDropboxPosterBlob, fetchDropboxStreamUrl, saveDropboxPoster } from '@/services/galleryService';
+import { fetchDropboxPosterBlob, fetchDropboxStreamUrl, fetchDropboxThumbnailBlob, saveDropboxPoster } from '@/services/galleryService';
+import { isVideoPath } from '@/lib/media';
 
 /**
  * The grid poster of a video in a live Dropbox folder.
@@ -63,4 +64,24 @@ export async function dropboxVideoPoster(
     );
   }
   return blob;
+}
+
+/**
+ * The picture for a Live Dropbox cover: a photo's Dropbox thumbnail, or a
+ * video's poster (the same one its grid tile shows, so `modified` should be
+ * the listing's client_modified). Covers never save posters: the album's own
+ * grid does that when its photographer opens it.
+ */
+export async function dropboxCoverBlob({
+  folderUrl,
+  fileName,
+  modified,
+}: {
+  folderUrl: string;
+  fileName: string;
+  modified?: string;
+}): Promise<Blob> {
+  return isVideoPath(fileName)
+    ? await dropboxVideoPoster({ folderUrl, fileName, modified })
+    : await fetchDropboxThumbnailBlob({ folderUrl, fileName });
 }

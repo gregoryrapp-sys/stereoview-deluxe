@@ -695,10 +695,18 @@ export async function fetchDropboxPhotos(
  *
  * Returns null for a folder that contains no images.
  */
-export async function fetchDropboxFolderCover(folderUrl: string): Promise<DropboxFile | null> {
+/**
+ * The file a Live Dropbox folder's default cover comes from: its first image
+ * by name. With `includeVideos`, a folder holding only videos gives its first
+ * video (show it with dropboxCoverBlob, which knows to use the poster).
+ */
+export async function fetchDropboxFolderCover(
+  folderUrl: string,
+  { includeVideos = false }: { includeVideos?: boolean } = {},
+): Promise<DropboxFile | null> {
   const { data, error } = await supabase.functions.invoke('list-dropbox-files', {
     region: FUNCTIONS_REGION,
-    body: { folderUrl, coverOnly: true, namesOnly: true },
+    body: { folderUrl, coverOnly: true, namesOnly: true, includeVideos },
   });
   if (error) {
     throw new Error(error.message || 'Failed to fetch Dropbox cover');

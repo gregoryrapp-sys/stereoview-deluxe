@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AlbumRecord, EventRecord } from '@/types/database';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
-import { fetchDropboxFolderCover, fetchDropboxThumbnailBlob } from '@/services/galleryService';
+import { fetchDropboxFolderCover } from '@/services/galleryService';
+import { dropboxCoverBlob } from '@/lib/dropboxVideoPoster';
 import { albumDefaultCoverKey, type DropboxCoverMap } from '@/lib/galleryUtils';
 
 const errorMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
@@ -62,8 +63,8 @@ export function useDropboxCovers(
     [],
   );
 
-  const coverUrl = async (folderUrl: string, fileName: string): Promise<string> =>
-    trackObjectUrl(URL.createObjectURL(await fetchDropboxThumbnailBlob({ folderUrl, fileName })));
+  const coverUrl = async (folderUrl: string, fileName: string, modified?: string): Promise<string> =>
+    trackObjectUrl(URL.createObjectURL(await dropboxCoverBlob({ folderUrl, fileName, modified })));
 
   useEffect(() => {
     if (!albumCoverSources || albumCoverSources.length === 0) return;
@@ -128,11 +129,11 @@ export function useDropboxCovers(
     const fetchDefaultCovers = async () => {
       const results = await Promise.allSettled(
         albumsToFindCoversFor.map(async (album) => {
-          const first = await fetchDropboxFolderCover(album.dropbox_folder_url!);
+          const first = await fetchDropboxFolderCover(album.dropbox_folder_url!, { includeVideos: true });
           if (!first) return null;
           return {
             key: albumDefaultCoverKey(album.id),
-            src: await coverUrl(album.dropbox_folder_url!, first.name),
+            src: await coverUrl(album.dropbox_folder_url!, first.name, first.client_modified),
             name: first.name,
           };
         }),
@@ -173,11 +174,11 @@ export function useDropboxCovers(
           );
           if (!dropboxAlbum) return null;
           // One listing to learn the first file's name, then the cached thumbnail.
-          const first = await fetchDropboxFolderCover(dropboxAlbum.dropbox_folder_url!);
+          const first = await fetchDropboxFolderCover(dropboxAlbum.dropbox_folder_url!, { includeVideos: true });
           if (!first) return null;
           return {
             eventId: event.id,
-            src: await coverUrl(dropboxAlbum.dropbox_folder_url!, first.name),
+            src: await coverUrl(dropboxAlbum.dropbox_folder_url!, first.name, first.client_modified),
             name: first.name,
           };
         }),
