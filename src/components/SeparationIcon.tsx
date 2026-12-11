@@ -4,8 +4,8 @@
  * and the arrows point at the gap between them. `out` (farther apart): the
  * frames sit wide and the arrows point away from each other.
  *
- * White frames and dark arrows, each with a contrasting halo, so the icon
- * reads on bright and dark photos alike.
+ * Thin white lines: the icon sits inside the dark spacing pill, which keeps
+ * it readable over bright and dark photos alike.
  */
 export function SeparationIcon({ direction, className }: { direction: 'in' | 'out'; className?: string }) {
   const inward = direction === 'in';
@@ -31,15 +31,10 @@ export function SeparationIcon({ direction, className }: { direction: 'in' | 'ou
 
   return (
     <svg viewBox="0 0 52 26" className={className} aria-hidden focusable="false">
-      {/* Halos first, then the strokes on top. */}
       {framePaths.map((f) => (
-        <rect key={`h${f.x}`} {...f} fill="rgba(0,0,0,0.35)" stroke="black" strokeOpacity={0.6} strokeWidth={3.6} />
+        <rect key={f.x} {...f} fill="none" stroke="white" strokeWidth={1.1} />
       ))}
-      {framePaths.map((f) => (
-        <rect key={f.x} {...f} fill="none" stroke="white" strokeWidth={1.8} />
-      ))}
-      <path d={arrowPath} fill="none" stroke="white" strokeWidth={3.8} strokeLinecap="round" strokeLinejoin="round" />
-      <path d={arrowPath} fill="none" stroke="#111" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={arrowPath} fill="none" stroke="white" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
