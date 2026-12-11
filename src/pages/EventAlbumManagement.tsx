@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Check,
-  Cloud,
   AlertCircle,
   ArrowLeft,
   FolderOpen,
@@ -20,6 +19,9 @@ import {
   X,
 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { cn } from '@/lib/utils';
+import { SectionPanel, SECTION_SAVE_BUTTON_CLASS } from '@/components/SectionPanel';
+import { AlbumSourceLabel } from '@/components/AlbumSourceLabel';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   createAlbum,
@@ -173,6 +175,10 @@ export default function EventAlbumManagement() {
   // The camera behind this album writes right-eye-first; photos without their
   // own setting are displayed with the halves exchanged.
   const [albumLrSwappedDefault, setAlbumLrSwappedDefault] = useState(false);
+  // "Dropbox - LIVE" vs "Dropbox - Import" in Image Source. Both are a
+  // Dropbox album; the choice only decides whether the Import button is
+  // offered, so it is not saved and not part of the unsaved-changes check.
+  const [dropboxModeChoice, setDropboxModeChoice] = useState<{ albumId: string; mode: 'live' | 'import' } | null>(null);
   // Photos a Dropbox sync removed; restorable from the album page.
   const [removedPhotos, setRemovedPhotos] = useState<SoftDeletedPhoto[]>([]);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([]);
@@ -453,6 +459,30 @@ export default function EventAlbumManagement() {
   // any upload album. The folder URL field and the Sync button key on
   // source_type instead.
   const isDropboxAlbum = isLiveDropboxAlbum(selectedAlbum);
+  const albumImportState = selectedAlbum?.import_state ?? 'live';
+  const dropboxMode: 'live' | 'import' =
+    albumImportState !== 'live'
+      ? 'import'
+      : dropboxModeChoice && dropboxModeChoice.albumId === selectedAlbum?.id
+        ? dropboxModeChoice.mode
+        : 'live';
+  const imageSource = albumSourceType === 'upload' ? 'upload' : dropboxMode === 'import' ? 'dropbox-import' : 'dropbox-live';
+  // Once photos exist the source is fixed, except that a live Dropbox album
+  // can still be imported (and an imported one can't go back to live).
+  const linkedDropbox = selectedAlbum?.source_type === 'dropbox';
+  const imageSourceDisabled = {
+    upload: !canChangeAlbumSource,
+    'dropbox-live': !canChangeAlbumSource && !(linkedDropbox && albumImportState === 'live'),
+    'dropbox-import': !canChangeAlbumSource && !linkedDropbox,
+  };
+  const handleImageSourceChange = (value: string) => {
+    if (value === 'upload') {
+      setAlbumSourceType('upload');
+      return;
+    }
+    setAlbumSourceType('dropbox');
+    if (selectedAlbum) setDropboxModeChoice({ albumId: selectedAlbum.id, mode: value === 'dropbox-import' ? 'import' : 'live' });
+  };
   const { files: dropboxPhotos, status: dropboxStatus } = useDropboxListing(
     isDropboxAlbum ? selectedAlbum?.dropbox_folder_url : null,
     (error) =>
@@ -671,12 +701,6 @@ export default function EventAlbumManagement() {
   // link only changes once Save has run; the `stale` flags say when they differ.
   const savedProfileSlug = profile?.slug ?? '';
   const profileShareUrl = savedProfileSlug ? buildPublicUrl(savedProfileSlug) : '';
-  const eventShareUrl =
-    selectedEvent && savedProfileSlug ? buildPublicUrl(savedProfileSlug, selectedEvent.slug) : '';
-  const albumShareUrl =
-    selectedAlbum && selectedAlbumEvent && savedProfileSlug
-      ? buildPublicUrl(savedProfileSlug, selectedAlbumEvent.slug, selectedAlbum.slug)
-      : '';
 
   const profilePendingPin: PendingPinChange = profilePasswordDirty ? (profilePassword ? 'set' : 'clear') : null;
   const eventPendingPin: PendingPinChange = eventPasswordDirty ? (eventPassword ? 'set' : 'clear') : null;
@@ -1070,7 +1094,8 @@ export default function EventAlbumManagement() {
           : false;
   formDirtyRef.current = hasUnsavedChanges;
 
-  // Up / Close / My Gallery / Public Site: with unsaved edits, ask first.
+  // Up / Close (and, on the photographer page, Private Gallery / Public Site):
+  // with unsaved edits, ask first.
   const guardLeave = (to: string) => (event: React.MouseEvent) => {
     if (!hasUnsavedChanges) return;
     event.preventDefault();
@@ -1085,13 +1110,22 @@ export default function EventAlbumManagement() {
     : eventId
       ? !!eventTitle && !!eventSlug && eventPrivacyValid
       : !!profileSlug && profilePrivacyValid;
+  const saveAlbumButton = (
+    <Button className={SECTION_SAVE_BUTTON_CLASS} onClick={saveAlbum} disabled={!canSaveAlbum || isSaving}>
+      Save Album
+    </Button>
+  );
   const leaveTo = (to: string) => {
     setPendingLeave(null);
     navigate(to);
   };
 
+  // Event and album pages are laid out for a phone-width column; the
+  // photographer page keeps the wide grid of events.
+  const pageWidthClass = eventId || albumId ? 'mx-auto max-w-3xl' : 'mx-auto max-w-6xl';
+
   const renderHeader = (title: string, subtitle: string, backTo?: string) => (
-    <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <header className={cn('mb-6 flex flex-wrap items-center justify-between gap-3', (eventId || albumId) && pageWidthClass)}>
       <div>
         <h1 className="text-2xl font-light tracking-wide">{title}</h1>
         <p className="text-sm text-muted-foreground">{subtitle}</p>
@@ -1128,22 +1162,28 @@ export default function EventAlbumManagement() {
             </Link>
           </Button>
         )}
-        <Button asChild variant="secondary" className="gap-2">
-          <Link to="/gallery" onClick={guardLeave('/gallery')}>
-            <Images className="h-4 w-4" />
-            Private Gallery
-          </Link>
-        </Button>
-        <Button asChild variant="secondary" className="gap-2">
-          <Link to="/" onClick={guardLeave('/')}>
-            <User className="h-4 w-4" />
-            Public Site
-          </Link>
-        </Button>
-        <Button variant="secondary" onClick={loadData} disabled={isLoading || isSaving} className="gap-2">
-          <RefreshCw className="h-4 w-4" />
-          Refresh
-        </Button>
+        {/* Event and album pages keep only Up / Close: the page reloads by
+            itself, and the gallery and public site are a Close away. */}
+        {!backTo && (
+          <>
+            <Button asChild variant="secondary" className="gap-2">
+              <Link to="/gallery" onClick={guardLeave('/gallery')}>
+                <Images className="h-4 w-4" />
+                Private Gallery
+              </Link>
+            </Button>
+            <Button asChild variant="secondary" className="gap-2">
+              <Link to="/" onClick={guardLeave('/')}>
+                <User className="h-4 w-4" />
+                Public Site
+              </Link>
+            </Button>
+            <Button variant="secondary" onClick={loadData} disabled={isLoading || isSaving} className="gap-2">
+              <RefreshCw className="h-4 w-4" />
+              Refresh
+            </Button>
+          </>
+        )}
         <Button asChild className="gap-2" title="Leave management and open this page as visitors see it">
           <Link to={closeTo} onClick={guardLeave(closeTo)}>
             <X className="h-4 w-4" />
@@ -1167,7 +1207,7 @@ export default function EventAlbumManagement() {
   const isAlbumLevel = !!albumId;
 
   return (
-    <div className="min-h-screen px-20 py-20 sm:px-4 sm:py-6">
+    <div className="min-h-screen px-4 py-6">
       {isProfileLevel && renderHeader('Photographer Page', 'Add events and configure your public photographer page')}
       {isEventLevel && selectedEvent && renderHeader(selectedEvent.title, 'Add albums and configure this event', '/manage')}
       {isAlbumLevel &&
@@ -1182,7 +1222,7 @@ export default function EventAlbumManagement() {
         </div>
       )}
 
-      <main className="mx-auto max-w-6xl space-y-4">
+      <main className={cn('space-y-4', pageWidthClass)}>
         {isProfileLevel && (
           <>
             <Card>
@@ -1284,16 +1324,9 @@ export default function EventAlbumManagement() {
 
         {isEventLevel && selectedEvent && (
           <>
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <FolderOpen className="h-5 w-5" />
-                  Event Settings
-                </CardTitle>
-                <CardDescription>Albums are added from this event page only.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4 md:grid-cols-[104px_1fr_1fr]">
-                <button type="button" onClick={() => selectedEvent && setCoverPicker(selectedEvent)} className="text-left">
+            <SectionPanel title="Event Settings" size="large" bodyClassName="space-y-4">
+              <div className="grid grid-cols-[72px_1fr] gap-3 sm:grid-cols-[88px_1fr_1fr]">
+                <button type="button" onClick={() => selectedEvent && setCoverPicker(selectedEvent)} className="row-span-2 self-start text-left">
                   <Label>Cover</Label>
                   <div className="mt-1 aspect-square w-full shrink-0 overflow-hidden rounded-md bg-secondary">
                     {eventCover ? (
@@ -1305,40 +1338,37 @@ export default function EventAlbumManagement() {
                     )}
                   </div>
                 </button>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="event-title">Name</Label>
                   <Input id="event-title" value={eventTitle} onChange={(event) => setEventTitle(event.target.value)} />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="event-slug">Public URL slug</Label>
                   <Input id="event-slug" value={eventSlug} onChange={(event) => setEventSlug(makeSlug(event.target.value))} />
                 </div>
-                <div className="space-y-2 md:col-start-2">
+                <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:col-start-2">
                   <Label htmlFor="event-description">Description</Label>
-                  <Textarea id="event-description" value={eventDescription} onChange={(event) => setEventDescription(event.target.value)} />
+                  <Textarea id="event-description" rows={2} value={eventDescription} onChange={(event) => setEventDescription(event.target.value)} />
                 </div>
-                
-                <div className="md:col-span-3">
-                  <PrivacySettings
-                    level="event"
-                    isPublic={eventIsPublic}
-                    onIsPublicChange={setEventIsPublic}
-                    isListed={eventIsListed}
-                    onIsListedChange={setEventIsListed}
-                    passwordSet={!!selectedEvent?.password}
-                    onPasswordChange={handleEventPasswordChange}
-                    pendingChange={eventPendingPin}
-                    shareUrl={eventShareUrl}
-                    shareUrlStale={eventSlug !== selectedEvent.slug}
-                  />
-                </div>
-                <div className="flex flex-wrap gap-2 md:col-span-2 md:col-start-1">
-                  <Button variant="secondary" onClick={saveEvent} disabled={!eventTitle || !eventSlug || isSaving || !eventPrivacyValid}>
-                    Save Event
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {/* No link here: the share button in the viewer gives it. */}
+                <PrivacySettings
+                  level="event"
+                  isPublic={eventIsPublic}
+                  onIsPublicChange={setEventIsPublic}
+                  isListed={eventIsListed}
+                  onIsListedChange={setEventIsListed}
+                  passwordSet={!!selectedEvent?.password}
+                  onPasswordChange={handleEventPasswordChange}
+                  pendingChange={eventPendingPin}
+                />
+              </div>
+              <Button className={SECTION_SAVE_BUTTON_CLASS} onClick={saveEvent} disabled={!eventTitle || !eventSlug || isSaving || !eventPrivacyValid}>
+                Save Event
+              </Button>
+            </SectionPanel>
 
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-xl font-light">Albums</h2>
@@ -1371,16 +1401,15 @@ export default function EventAlbumManagement() {
                         <div>
                           <h3 className="truncate text-sm font-medium">{album.title}</h3>
                           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                            {isLiveDropboxAlbum(album) ? (
-                              <span className="flex items-center gap-1.5 font-medium text-sky-600 dark:text-sky-400">
-                                <Cloud className="h-3 w-3" />
-                                Dropbox Live
-                              </span>
-                            ) : (
-                              <span>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</span>
-                            )}
+                            <AlbumSourceLabel album={album} />
                             <span className="font-mono">{new Date(album.created_at).toLocaleDateString()}</span>
                           </div>
+                          {/* A live album has no photo rows to count. */}
+                          {!isLiveDropboxAlbum(album) && (
+                            <p className="text-xs text-muted-foreground">
+                              {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <Button asChild variant="secondary" size="icon" className="h-9 w-9" title="Manage Album">
@@ -1400,16 +1429,9 @@ export default function EventAlbumManagement() {
 
         {isAlbumLevel && selectedAlbum && selectedAlbumEvent && (
           <>
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Images className="h-5 w-5" />
-                  Album Settings
-                </CardTitle>
-                <CardDescription>Photos are uploaded from this album page only.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4 md:grid-cols-[104px_1fr_1fr]">
-                <button type="button" onClick={() => selectedAlbum && setCoverPicker(selectedAlbum)} className="text-left">
+            <SectionPanel title="Album Settings" size="large" bodyClassName="space-y-4">
+              <div className="grid grid-cols-[72px_1fr] gap-3 sm:grid-cols-[88px_1fr_1fr]">
+                <button type="button" onClick={() => selectedAlbum && setCoverPicker(selectedAlbum)} className="row-span-2 self-start text-left">
                   <Label>Cover</Label>
                   <CoverPreview
                     photo={albumCover}
@@ -1417,7 +1439,7 @@ export default function EventAlbumManagement() {
                     className="mt-1 aspect-square w-full"
                   />
                 </button>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="album-title">Name</Label>
                   <Input
                     id="album-title"
@@ -1430,7 +1452,7 @@ export default function EventAlbumManagement() {
                     autoFocus={albumUnnamed}
                   />
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="album-slug">Public URL slug</Label>
                   <Input
                     id="album-slug"
@@ -1442,123 +1464,20 @@ export default function EventAlbumManagement() {
                     placeholder={albumUnnamed ? 'Filled in from the name' : undefined}
                   />
                 </div>
-                <div className="space-y-2 md:col-start-2">
+                <div className="col-span-2 space-y-1.5 sm:col-span-1 sm:col-start-2">
                   <Label htmlFor="album-description">Description</Label>
-                  <Textarea id="album-description" value={albumDescription} onChange={(event) => setAlbumDescription(event.target.value)} />
+                  <Textarea id="album-description" rows={2} value={albumDescription} onChange={(event) => setAlbumDescription(event.target.value)} />
                 </div>
-                <div className="flex items-start gap-2 md:col-span-3">
-                  <Checkbox
-                    id="album-lr-swapped"
-                    checked={albumLrSwappedDefault}
-                    onCheckedChange={(value) => setAlbumLrSwappedDefault(value === true)}
-                    className="mt-0.5"
-                  />
-                  <div className="space-y-0.5">
-                    <Label htmlFor="album-lr-swapped">Camera writes right-eye first - swap L/R for this album</Label>
-                    <p className="text-xs text-muted-foreground">
-                      Every photo in this album is shown with its left and right halves exchanged.
-                    </p>
-                  </div>
-                </div>
-                {/* Spans the two field columns (under Name / Description) so the
-                    URL has room, with the Import / Sync button beside it. The
-                    button reads the SAVED folder URL; an edited-but-unsaved URL is
-                    not what gets synced. */}
-                {canChangeAlbumSource && (
-                  <div className="space-y-2 md:col-span-2 md:col-start-2">
-                    <Label>Photo Source</Label>
-                    <RadioGroup
-                      value={albumSourceType}
-                      onValueChange={(value) => setAlbumSourceType(value as 'upload' | 'dropbox')}
-                      className="flex flex-wrap gap-4"
-                    >
-                      <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="upload" id="album-source-upload" />
-                        <Label htmlFor="album-source-upload">Direct Uploads</Label>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="dropbox" id="album-source-dropbox" />
-                        <Label htmlFor="album-source-dropbox">Dropbox Folder</Label>
-                      </div>
-                    </RadioGroup>
-                  </div>
-                )}
-                <div className={`space-y-2 md:col-span-2 md:col-start-2 ${albumSourceType === 'dropbox' ? '' : 'hidden'}`}>
-                  <Label htmlFor="album-dropbox-url">Dropbox Folder URL</Label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      id="album-dropbox-url"
-                      className="min-w-[16rem] flex-1"
-                      value={albumDropboxUrl}
-                      onChange={(event) => setAlbumDropboxUrl(event.target.value.trim())}
-                      placeholder="Paste a public Dropbox folder link"
-                      aria-invalid={!!albumDropboxUrl.trim() && !!albumDropboxLinkProblem}
-                      aria-describedby={albumDropboxUrl.trim() && albumDropboxLinkProblem ? 'album-dropbox-url-problem' : undefined}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="shrink-0 gap-2"
-                      onClick={() => setIsSyncDialogOpen(true)}
-                      disabled={isSaving || selectedAlbum.source_type !== 'dropbox' || !selectedAlbum.dropbox_folder_url}
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                      {selectedAlbum.import_state === 'imported' ? 'Sync with Dropbox' : 'Import from Dropbox'}
-                    </Button>
-                  </div>
-                  {albumDropboxUrl.trim() && albumDropboxLinkProblem && (
-                    <p id="album-dropbox-url-problem" className="text-xs text-destructive">
-                      {albumDropboxLinkProblem}
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    {selectedAlbum.import_state === 'imported' && selectedAlbum.dropbox_last_synced_at
-                      ? `Serving from the app · last synced ${new Date(selectedAlbum.dropbox_last_synced_at).toLocaleString()}`
-                      : selectedAlbum.import_state === 'failed'
-                        ? `Last import failed: ${selectedAlbum.dropbox_last_sync_error ?? 'unknown error'}`
-                        : selectedAlbum.import_state === 'importing'
-                          ? 'Import in progress'
-                          : 'Streaming live from Dropbox - import to serve photos from the app'}
-                    {albumDropboxUrl !== (selectedAlbum.dropbox_folder_url ?? '') && ' · Save to use the new link'}
-                  </p>
-                  {selectedAlbum.import_state === 'imported' && removedPhotos.length > 0 && (
-                    <div className="space-y-1.5 rounded-md border border-dashed p-2">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Removed by sync ({removedPhotos.length}) - no longer in the Dropbox folder
-                      </p>
-                      <ul className="max-h-32 space-y-1 overflow-y-auto text-xs">
-                        {removedPhotos.map((photo) => (
-                          <li key={photo.id} className="flex items-center justify-between gap-2">
-                            <span className="truncate">{photo.dropbox_name ?? photo.alt}</span>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 px-2 text-xs"
-                              onClick={async () => {
-                                try {
-                                  await restorePhoto(photo.id);
-                                  setRemovedPhotos((list) => list.filter((p) => p.id !== photo.id));
-                                  loadData();
-                                } catch (error) {
-                                  toast({
-                                    title: 'Could not restore photo',
-                                    description: error instanceof Error ? error.message : 'Restore failed',
-                                    variant: 'destructive',
-                                  });
-                                }
-                              }}
-                            >
-                              Restore
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-                
-                <div className="md:col-span-3">
+              </div>
+              {/* The album-wide L/R swap checkbox is gone from this page; an
+                  album that already has it keeps it (it is saved unchanged),
+                  and the viewer's own flip button still works per photo. */}
+
+              {/* Side by side from sm up, Save under Accessibility. On a phone
+                  the boxes stack and Save comes last, since it saves both. */}
+              <div className="grid items-start gap-3 sm:grid-cols-2">
+                <div className="space-y-3">
+                  {/* No link here: the share button in the viewer gives it. */}
                   <PrivacySettings
                     level="album"
                     isPublic={albumIsPublic}
@@ -1568,54 +1487,157 @@ export default function EventAlbumManagement() {
                     passwordSet={!!selectedAlbum?.password}
                     onPasswordChange={handleAlbumPasswordChange}
                     pendingChange={albumPendingPin}
-                    shareUrl={albumShareUrl}
-                    shareUrlStale={albumSlug !== selectedAlbum.slug}
                   />
+                  <div className="hidden sm:block">{saveAlbumButton}</div>
                 </div>
-                {albumSourceType === 'upload' && selectedAlbum.source_type === 'upload' && (
-                  <div className="space-y-3 border-t pt-3 md:col-span-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-sm font-medium">
-                        <Upload className="h-4 w-4" />
-                        Upload SBS Stereo Photos and Videos
+
+                <SectionPanel title="Image Source" bodyClassName="space-y-3">
+                  <RadioGroup value={imageSource} onValueChange={handleImageSourceChange} className="gap-1.5">
+                    {([
+                      ['upload', 'Manual Upload'],
+                      ['dropbox-live', 'Dropbox - LIVE'],
+                      ['dropbox-import', 'Dropbox - Import'],
+                    ] as const).map(([value, label]) => (
+                      <div key={value} className="flex items-center space-x-2">
+                        <RadioGroupItem value={value} id={`album-source-${value}`} disabled={imageSourceDisabled[value]} />
+                        <Label
+                          htmlFor={`album-source-${value}`}
+                          className={cn('font-medium', imageSourceDisabled[value] && 'text-muted-foreground')}
+                        >
+                          {label}
+                        </Label>
                       </div>
+                    ))}
+                  </RadioGroup>
+
+                  {imageSource === 'upload' &&
+                    (selectedAlbum.source_type === 'upload' ? (
+                      <div className="space-y-2">
+                        <div>
+                          <div className="flex items-center gap-2 text-sm font-medium">
+                            <Upload className="h-4 w-4" />
+                            Upload SBS Stereo Photos and Videos
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            Upload side-by-side photos and videos, or add links to video files stored elsewhere
+                            (Dropbox, any website). Photos and videos can be mixed in one album.
+                          </p>
+                        </div>
+                        {/* The upload flow owns its own pending files. Previously the
+                            file input lived here beside "Save Album", and selecting
+                            files then clicking Save discarded them silently. */}
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-2"
+                            onClick={() => setIsUploadDialogOpen(true)}
+                            disabled={isSaving}
+                          >
+                            <ImagePlus className="h-4 w-4" />
+                            Select and upload photos
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-2"
+                            onClick={() => setIsVideoLinksDialogOpen(true)}
+                            disabled={isSaving}
+                          >
+                            <Link2 className="h-4 w-4" />
+                            Add video links
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Save Album to start uploading.</p>
+                    ))}
+
+                  {/* The Import / Sync button reads the SAVED folder URL; an
+                      edited-but-unsaved URL is not what gets imported. */}
+                  {imageSource !== 'upload' && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="album-dropbox-url">Dropbox Folder URL</Label>
+                      <Input
+                        id="album-dropbox-url"
+                        value={albumDropboxUrl}
+                        onChange={(event) => setAlbumDropboxUrl(event.target.value.trim())}
+                        placeholder="Paste a public Dropbox folder link"
+                        aria-invalid={!!albumDropboxUrl.trim() && !!albumDropboxLinkProblem}
+                        aria-describedby={albumDropboxUrl.trim() && albumDropboxLinkProblem ? 'album-dropbox-url-problem' : undefined}
+                      />
+                      {albumDropboxUrl.trim() && albumDropboxLinkProblem && (
+                        <p id="album-dropbox-url-problem" className="text-xs text-destructive">
+                          {albumDropboxLinkProblem}
+                        </p>
+                      )}
+                      {imageSource === 'dropbox-import' && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="gap-2"
+                          onClick={() => setIsSyncDialogOpen(true)}
+                          disabled={isSaving || selectedAlbum.source_type !== 'dropbox' || !selectedAlbum.dropbox_folder_url}
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          {selectedAlbum.import_state === 'imported' ? 'Sync with Dropbox' : 'Import from Dropbox'}
+                        </Button>
+                      )}
                       <p className="text-xs text-muted-foreground">
-                        Upload side-by-side photos and videos, or add links to video files stored elsewhere
-                        (Dropbox, any website). Photos and videos can be mixed in one album.
+                        {selectedAlbum.import_state === 'imported' && selectedAlbum.dropbox_last_synced_at
+                          ? `Serving from the app · last synced ${new Date(selectedAlbum.dropbox_last_synced_at).toLocaleString()}`
+                          : selectedAlbum.import_state === 'failed'
+                            ? `Last import failed: ${selectedAlbum.dropbox_last_sync_error ?? 'unknown error'}`
+                            : selectedAlbum.import_state === 'importing'
+                              ? 'Import in progress'
+                              : imageSource === 'dropbox-import'
+                                ? 'Copies the photos into the app; Sync later picks up changes in the folder'
+                                : 'Streaming live from Dropbox - nothing is copied into the app'}
+                        {albumDropboxUrl !== (selectedAlbum.dropbox_folder_url ?? '') && ' · Save Album to use the new link'}
                       </p>
+                        {selectedAlbum.import_state === 'imported' && removedPhotos.length > 0 && (
+                          <div className="space-y-1.5 rounded-md border border-dashed p-2">
+                            <p className="text-xs font-medium text-muted-foreground">
+                              Removed by sync ({removedPhotos.length}) - no longer in the Dropbox folder
+                            </p>
+                            <ul className="max-h-32 space-y-1 overflow-y-auto text-xs">
+                              {removedPhotos.map((photo) => (
+                                <li key={photo.id} className="flex items-center justify-between gap-2">
+                                  <span className="truncate">{photo.dropbox_name ?? photo.alt}</span>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-6 px-2 text-xs"
+                                    onClick={async () => {
+                                      try {
+                                        await restorePhoto(photo.id);
+                                        setRemovedPhotos((list) => list.filter((p) => p.id !== photo.id));
+                                        loadData();
+                                      } catch (error) {
+                                        toast({
+                                          title: 'Could not restore photo',
+                                          description: error instanceof Error ? error.message : 'Restore failed',
+                                          variant: 'destructive',
+                                        });
+                                      }
+                                    }}
+                                  >
+                                    Restore
+                                  </Button>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                     </div>
-                    {/* The upload flow owns its own pending files. Previously the
-                        file input lived here beside "Save Album", and selecting
-                        files then clicking Save discarded them silently. */}
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        className="gap-2"
-                        onClick={() => setIsUploadDialogOpen(true)}
-                        disabled={isSaving}
-                      >
-                        <ImagePlus className="h-4 w-4" />
-                        Select and upload photos
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        className="gap-2"
-                        onClick={() => setIsVideoLinksDialogOpen(true)}
-                        disabled={isSaving}
-                      >
-                        <Link2 className="h-4 w-4" />
-                        Add video links
-                      </Button>
-                    </div>
-                  </div>
-                )}
-                <div className="flex flex-wrap gap-2 md:col-span-2 md:col-start-1">
-                  <Button variant="secondary" onClick={saveAlbum} disabled={!canSaveAlbum || isSaving}>
-                    Save Album
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+                  )}
+                </SectionPanel>
+
+                <div className="sm:hidden">{saveAlbumButton}</div>
+              </div>
+            </SectionPanel>
 
             <div className="flex items-center justify-between gap-3">
               <div>

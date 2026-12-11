@@ -1165,6 +1165,8 @@ export async function createEvent({
         title,
         description: description || null,
         slug: attemptSlug,
+        // Private by default: reachable by link / QR code, not listed.
+        is_listed: false,
       })
       .select('*')
       .single();
@@ -1203,6 +1205,8 @@ export async function createAlbum({
         slug: attemptSlug,
         source_type: source_type ?? 'upload',
         dropbox_folder_url: dropbox_folder_url ?? null,
+        // Private by default: reachable by link / QR code, not listed.
+        is_listed: false,
       })
       .select('*')
       .single();
