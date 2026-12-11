@@ -11,6 +11,7 @@ import { fetchDropboxPhotos, GalleryData, GalleryPhoto, getFileExtension } from 
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import type { AlbumRecord, EventRecord } from '@/types/database';
 import StereoThumbnail from '@/components/StereoThumbnail';
+import DropboxPickerThumbnail from '@/components/DropboxPickerThumbnail';
 import { ProfileCoverPhotoPicker } from '@/components/ProfileCoverPhotoPicker';
 import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -147,7 +148,7 @@ export function ObjectCoverPickerDialog({
     ? photos.find((p) => p.isDropbox && p.alt === currentDropboxCoverName)?.id ?? null
     : currentCoverPhotoId;
 
-  const sortedPhotos = usePhotoSort(photos as GalleryPhoto[], coverSort);
+  const sortedPhotos = usePhotoSort(photos as GalleryPhoto[], coverSort) as typeof photos;
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
@@ -216,7 +217,11 @@ export function ObjectCoverPickerDialog({
                   }`}
                 >
                   <div className="aspect-square">
-                    <StereoThumbnail photo={photo} album={photo.album} />
+                    {photo.isDropbox ? (
+                      <DropboxPickerThumbnail photo={photo} folderUrl={photo.album?.dropbox_folder_url} album={photo.album} />
+                    ) : (
+                      <StereoThumbnail photo={photo} album={photo.album} />
+                    )}
                   </div>
                   <span className="absolute inset-x-0 bottom-0 bg-background/80 px-2 py-1 text-left text-xs backdrop-blur-sm transition-colors group-hover:bg-background/90 group-focus:bg-background/90">
                     {photo.alt || 'Untitled photo'}

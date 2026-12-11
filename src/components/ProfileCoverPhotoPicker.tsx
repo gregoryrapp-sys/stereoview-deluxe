@@ -1,9 +1,10 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Cloud, FolderOpen, Images } from 'lucide-react';
 import type { AlbumRecord } from '@/types/database';
-import { fetchDropboxFolderCover, fetchDropboxPhotos, type GalleryData, type GalleryPhoto, getFileExtension } from '@/services/galleryService';
+import { fetchDropboxFolderCover, fetchDropboxPhotos, fetchDropboxThumbnailBlob, type GalleryData, type GalleryPhoto, getFileExtension } from '@/services/galleryService';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import StereoThumbnail from '@/components/StereoThumbnail';
+import DropboxPickerThumbnail from '@/components/DropboxPickerThumbnail';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
@@ -34,6 +35,16 @@ export function ProfileCoverPhotoPicker({
   const [profilePickerSort, setProfilePickerSort] = useState('alt_asc');
   const [localDropboxCoverUrls, setLocalDropboxCoverUrls] = useState<Record<string, { src: string; name: string }>>({});
 
+  // Object URLs of the album covers fetched here, released on close.
+  const coverObjectUrls = useRef<string[]>([]);
+  useEffect(
+    () => () => {
+      coverObjectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      coverObjectUrls.current = [];
+    },
+    [],
+  );
+
   const allDropboxCoverUrls = useMemo(() => ({ ...dropboxCoverUrls, ...localDropboxCoverUrls }), [
     dropboxCoverUrls,
     localDropboxCoverUrls,
@@ -56,10 +67,16 @@ export function ProfileCoverPhotoPicker({
       const results = await Promise.allSettled(
         albumsToFetch.map(async (album) => {
           const photo = await fetchDropboxFolderCover(album.dropbox_folder_url!);
-          if (photo) {
-            return { albumId: album.id, src: photo.src, name: photo.name };
-          }
-          return null;
+          if (!photo) return null;
+          // The listing carries names only: show the cached Dropbox thumbnail.
+          const blob = await fetchDropboxThumbnailBlob({
+            folderUrl: album.dropbox_folder_url!,
+            fileName: photo.name,
+            modified: photo.client_modified,
+          });
+          const src = URL.createObjectURL(blob);
+          coverObjectUrls.current.push(src);
+          return { albumId: album.id, src, name: photo.name };
         }),
       );
 
@@ -351,7 +368,11 @@ export function ProfileCoverPhotoPicker({
                   }`}
                 >
                   <div className="aspect-square">
-                    <StereoThumbnail photo={photo} />
+                    {isLiveDropboxAlbum(selectedAlbum) ? (
+                      <DropboxPickerThumbnail photo={photo} folderUrl={selectedAlbum.dropbox_folder_url} album={selectedAlbum} />
+                    ) : (
+                      <StereoThumbnail photo={photo} />
+                    )}
                   </div>
                   <span className="absolute inset-x-0 bottom-0 bg-background/80 px-2 py-1 text-left text-xs backdrop-blur-sm transition-colors group-hover:bg-background/90 group-focus:bg-background/90">
                     {photo.alt || 'Untitled photo'}
