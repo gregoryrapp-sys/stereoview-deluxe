@@ -1120,12 +1120,9 @@ export default function EventAlbumManagement() {
     navigate(to);
   };
 
-  // Event and album pages are laid out for a phone-width column; the
-  // photographer page keeps the wide grid of events.
-  const pageWidthClass = eventId || albumId ? 'mx-auto max-w-3xl' : 'mx-auto max-w-6xl';
 
   const renderHeader = (title: string, subtitle: string, backTo?: string) => (
-    <header className={cn('mb-6 flex flex-wrap items-center justify-between gap-3', (eventId || albumId) && pageWidthClass)}>
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 className="text-2xl font-light tracking-wide">{title}</h1>
         <p className="text-sm text-muted-foreground">{subtitle}</p>
@@ -1222,7 +1219,7 @@ export default function EventAlbumManagement() {
         </div>
       )}
 
-      <main className={cn('space-y-4', pageWidthClass)}>
+      <main className="mx-auto max-w-6xl space-y-4">
         {isProfileLevel && (
           <>
             <Card>
@@ -1325,7 +1322,7 @@ export default function EventAlbumManagement() {
         {isEventLevel && selectedEvent && (
           <>
             <SectionPanel title="Event Settings" size="large" bodyClassName="space-y-4">
-              <div className="grid grid-cols-[72px_1fr] gap-3 sm:grid-cols-[88px_1fr_1fr]">
+              <div className="grid grid-cols-[80px_1fr] gap-x-4 gap-y-3 sm:grid-cols-[104px_1fr_1fr]">
                 <button type="button" onClick={() => selectedEvent && setCoverPicker(selectedEvent)} className="row-span-2 self-start text-left">
                   <Label>Cover</Label>
                   <div className="mt-1 aspect-square w-full shrink-0 overflow-hidden rounded-md bg-secondary">
@@ -1370,14 +1367,12 @@ export default function EventAlbumManagement() {
               </Button>
             </SectionPanel>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-4">
               <h2 className="text-xl font-light">Albums</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={handleAddAlbum} variant="secondary" className="gap-2" disabled={isSaving}>
-                  <Plus className="h-4 w-4" />
-                  Add Album
-                </Button>
-              </div>
+              <Button onClick={handleAddAlbum} variant="secondary" size="sm" className="gap-2" disabled={isSaving}>
+                <Plus className="h-4 w-4" />
+                Add Album
+              </Button>
             </div>
 
             <ThumbnailGrid
@@ -1430,7 +1425,7 @@ export default function EventAlbumManagement() {
         {isAlbumLevel && selectedAlbum && selectedAlbumEvent && (
           <>
             <SectionPanel title="Album Settings" size="large" bodyClassName="space-y-4">
-              <div className="grid grid-cols-[72px_1fr] gap-3 sm:grid-cols-[88px_1fr_1fr]">
+              <div className="grid grid-cols-[80px_1fr] gap-x-4 gap-y-3 sm:grid-cols-[104px_1fr_1fr]">
                 <button type="button" onClick={() => selectedAlbum && setCoverPicker(selectedAlbum)} className="row-span-2 self-start text-left">
                   <Label>Cover</Label>
                   <CoverPreview
@@ -1502,7 +1497,7 @@ export default function EventAlbumManagement() {
                         <RadioGroupItem value={value} id={`album-source-${value}`} disabled={imageSourceDisabled[value]} />
                         <Label
                           htmlFor={`album-source-${value}`}
-                          className={cn('font-medium', imageSourceDisabled[value] && 'text-muted-foreground')}
+                          className={cn('font-semibold', imageSourceDisabled[value] && 'text-muted-foreground')}
                         >
                           {label}
                         </Label>
@@ -1512,7 +1507,7 @@ export default function EventAlbumManagement() {
 
                   {imageSource === 'upload' &&
                     (selectedAlbum.source_type === 'upload' ? (
-                      <div className="space-y-2">
+                      <div className="space-y-2 pl-6">
                         <div>
                           <div className="flex items-center gap-2 text-sm font-medium">
                             <Upload className="h-4 w-4" />
@@ -1529,7 +1524,6 @@ export default function EventAlbumManagement() {
                         <div className="flex flex-wrap gap-2">
                           <Button
                             variant="secondary"
-                            size="sm"
                             className="gap-2"
                             onClick={() => setIsUploadDialogOpen(true)}
                             disabled={isSaving}
@@ -1539,7 +1533,6 @@ export default function EventAlbumManagement() {
                           </Button>
                           <Button
                             variant="secondary"
-                            size="sm"
                             className="gap-2"
                             onClick={() => setIsVideoLinksDialogOpen(true)}
                             disabled={isSaving}
@@ -1550,39 +1543,46 @@ export default function EventAlbumManagement() {
                         </div>
                       </div>
                     ) : (
-                      <p className="text-xs text-muted-foreground">Save Album to start uploading.</p>
+                      <p className="pl-6 text-xs text-muted-foreground">Save Album to start uploading.</p>
                     ))}
 
                   {/* The Import / Sync button reads the SAVED folder URL; an
                       edited-but-unsaved URL is not what gets imported. */}
                   {imageSource !== 'upload' && (
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 pl-6">
                       <Label htmlFor="album-dropbox-url">Dropbox Folder URL</Label>
-                      <Input
-                        id="album-dropbox-url"
-                        value={albumDropboxUrl}
-                        onChange={(event) => setAlbumDropboxUrl(event.target.value.trim())}
-                        placeholder="Paste a public Dropbox folder link"
-                        aria-invalid={!!albumDropboxUrl.trim() && !!albumDropboxLinkProblem}
-                        aria-describedby={albumDropboxUrl.trim() && albumDropboxLinkProblem ? 'album-dropbox-url-problem' : undefined}
-                      />
-                      {albumDropboxUrl.trim() && albumDropboxLinkProblem && (
-                        <p id="album-dropbox-url-problem" className="text-xs text-destructive">
-                          {albumDropboxLinkProblem}
-                        </p>
-                      )}
-                      {imageSource === 'dropbox-import' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          id="album-dropbox-url"
+                          className="min-w-[12rem] flex-1"
+                          value={albumDropboxUrl}
+                          onChange={(event) => setAlbumDropboxUrl(event.target.value.trim())}
+                          placeholder="Paste a public Dropbox folder link"
+                          aria-invalid={!!albumDropboxUrl.trim() && !!albumDropboxLinkProblem}
+                          aria-describedby={albumDropboxUrl.trim() && albumDropboxLinkProblem ? 'album-dropbox-url-problem' : undefined}
+                        />
+                        {/* Shown for LIVE too (grayed), as in the layout: picking
+                            "Dropbox - Import" turns it on. */}
                         <Button
                           type="button"
                           variant="secondary"
-                          size="sm"
-                          className="gap-2"
+                          className="shrink-0 gap-2"
                           onClick={() => setIsSyncDialogOpen(true)}
-                          disabled={isSaving || selectedAlbum.source_type !== 'dropbox' || !selectedAlbum.dropbox_folder_url}
+                          disabled={
+                            imageSource !== 'dropbox-import' ||
+                            isSaving ||
+                            selectedAlbum.source_type !== 'dropbox' ||
+                            !selectedAlbum.dropbox_folder_url
+                          }
                         >
                           <RefreshCw className="h-4 w-4" />
                           {selectedAlbum.import_state === 'imported' ? 'Sync with Dropbox' : 'Import from Dropbox'}
                         </Button>
+                      </div>
+                      {albumDropboxUrl.trim() && albumDropboxLinkProblem && (
+                        <p id="album-dropbox-url-problem" className="text-xs text-destructive">
+                          {albumDropboxLinkProblem}
+                        </p>
                       )}
                       <p className="text-xs text-muted-foreground">
                         {selectedAlbum.import_state === 'imported' && selectedAlbum.dropbox_last_synced_at
@@ -1593,7 +1593,7 @@ export default function EventAlbumManagement() {
                               ? 'Import in progress'
                               : imageSource === 'dropbox-import'
                                 ? 'Copies the photos into the app; Sync later picks up changes in the folder'
-                                : 'Streaming live from Dropbox - nothing is copied into the app'}
+                                : 'Streaming live from Dropbox - import to serve photos from the app'}
                         {albumDropboxUrl !== (selectedAlbum.dropbox_folder_url ?? '') && ' · Save Album to use the new link'}
                       </p>
                         {selectedAlbum.import_state === 'imported' && removedPhotos.length > 0 && (

@@ -30,11 +30,11 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
     <h3
       className={cn(
         SECTION_BAR_CLASS,
-        size === 'large' ? 'px-4 py-2.5 text-base font-medium' : 'px-3 py-1.5 text-sm font-medium',
+        size === 'large' ? 'px-5 py-3 text-lg font-medium' : 'px-3 py-2 text-sm font-medium',
       )}
     >
       {title}
     </h3>
-    <div className={cn(size === 'large' ? 'p-4' : 'p-3', bodyClassName)}>{children}</div>
+    <div className={cn(size === 'large' ? 'p-5' : 'p-3', bodyClassName)}>{children}</div>
   </section>
 );
