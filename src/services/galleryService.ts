@@ -4,7 +4,7 @@ import { FUNCTIONS_REGION, PHOTOS_BUCKET, SUPABASE_KEY, SUPABASE_URL, supabase }
 import { deriveThumbPath, photoObjectPath, type ThumbExtension } from '@/lib/photoPaths';
 import { type PhotoFiles, unusedObjects } from '@/lib/photoFiles';
 import { makeSbsThumbnail, makeSbsVideoThumbnail, type SbsThumbnail } from '@/lib/makeThumbnail';
-import { videoContentType } from '@/lib/media';
+import { isVideoPath, videoContentType } from '@/lib/media';
 import { findSavedUpload, resumableUpload, videoUploadFingerprint } from '@/lib/resumableUpload';
 import { albumAlignment, type StereoAlignment } from '@/lib/stereoAlign/types';
 import { folderVideoLink, linkedVideoOf, parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
@@ -711,7 +711,15 @@ export async function fetchDropboxFolderCover(
   if (error) {
     throw new Error(error.message || 'Failed to fetch Dropbox cover');
   }
-  return (data as DropboxFile | null) ?? null;
+  const cover = (data as DropboxFile | null) ?? null;
+  if (cover || !includeVideos) return cover;
+  // No image in the folder. A list-dropbox-files deployed before the video
+  // fallback answers null here, so find the first video from the full
+  // listing instead - one more call, only for folders without any image.
+  const videos = (await fetchDropboxPhotos(folderUrl, { includeVideos: true }))
+    .filter((file) => isVideoPath(file.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return videos[0] ?? null;
 }
 
 export async function fetchDropboxPhoto(folderUrl: string, fileName: string): Promise<DropboxFile> {
