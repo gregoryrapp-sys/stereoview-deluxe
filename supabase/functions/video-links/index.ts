@@ -16,10 +16,14 @@ import { dropboxRawUrl, isDropboxDownloadHost, parseVideoLink } from "../_shared
  * Side-by-side videos in Dropbox folders, without their bytes ever passing
  * through us.
  *
- * - stream {folderUrl, fileName}: a temporary Dropbox link for the browser to
- *   play from directly (range requests, CORS allowed), so the viewer's zoom
- *   and pan work as for uploaded videos. Works for folders in the connected
- *   Dropbox account, which is the only place Dropbox will mint such links.
+ * - stream {folderUrl, fileName}: an address the browser plays from directly
+ *   (range requests, CORS allowed), so the viewer's zoom and pan work as for
+ *   uploaded videos. Dropbox describes a file inside a shared folder link
+ *   with its own link (`.../scl/fo/<folder>/<file key>/<name>?rlkey=...`),
+ *   which redirects to its download host like a pasted file link does: that
+ *   is followed, for any shared folder. Dropbox gives the file's path only
+ *   when it is asked about the folder itself (never about a file inside
+ *   it), so the connected account's temporary link is a fallback.
  *   Same trust model as list-dropbox-files: whoever has the shared folder
  *   link can already download these files.
  *
@@ -54,18 +58,22 @@ async function stream(folderUrl: unknown, fileName: unknown): Promise<Response> 
   if (!isVideoName(fileName)) throw new HttpError(400, "Only videos are streamed this way.");
 
   const key = `${folderUrl}\n${fileName}`;
-  const cached = links.get(key);
+  const cached = resolved.get(key) ?? links.get(key);
   if (cached) return json({ url: cached.value, expiresAt: cached.expiresAt });
 
   const meta = await getSharedLinkMetadata(folderUrl, fileName);
-  // Dropbox reveals the file's own path only to its account. Without it no
-  // temporary link can be made, and the alternative - relaying the video
-  // through this function - is exactly the hosting cost being avoided.
+  if (meta.url) {
+    try {
+      const url = await followToDownloadHost(dropboxRawUrl(meta.url));
+      const entry = resolved.set(key, url);
+      return json({ url: entry.value, expiresAt: entry.expiresAt });
+    } catch (error) {
+      if (!meta.path_lower) throw error;
+      // Fall through to the connected account's own link.
+    }
+  }
   if (!meta.path_lower) {
-    throw new HttpError(
-      409,
-      "This video's folder is not in the Dropbox account connected to the app, so it cannot be streamed.",
-    );
+    throw new HttpError(502, "Dropbox did not hand out a stream for this video. Check that the folder is still shared.");
   }
   const { link } = await getTemporaryLink(meta.path_lower);
   const entry = links.set(key, link);
@@ -86,13 +94,20 @@ async function resolve(input: unknown): Promise<Response> {
   const cached = resolved.get(link.url);
   if (cached) return json({ url: cached.value, expiresAt: cached.expiresAt });
 
-  let next = dropboxRawUrl(link.url);
+  const entry = resolved.set(link.url, await followToDownloadHost(dropboxRawUrl(link.url)));
+  return json({ url: entry.value, expiresAt: entry.expiresAt });
+}
+
+/**
+ * Follows a dropbox.com link's redirects to its download host (range
+ * requests, CORS allowed). Only Dropbox hosts are followed, so this cannot be
+ * pointed at anything else.
+ */
+async function followToDownloadHost(start: string): Promise<string> {
+  let next = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const host = new URL(next).hostname;
-    if (isDropboxDownloadHost(host)) {
-      const entry = resolved.set(link.url, next);
-      return json({ url: entry.value, expiresAt: entry.expiresAt });
-    }
+    if (isDropboxDownloadHost(host)) return next;
     if (host !== "www.dropbox.com" && host !== "dropbox.com") break;
     const response = await fetch(next, { method: "HEAD", redirect: "manual" });
     const location = response.headers.get("location");
