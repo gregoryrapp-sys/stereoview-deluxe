@@ -665,21 +665,30 @@ export default function SmartViewer({
   // asked; tapping it returns to 0. (Stored steps count the other way.)
   const separationValue = -separation.steps;
   const separationLabel = separationValue > 0 ? `+${separationValue}` : String(separationValue);
-  const eyesButton = cn(navButton, 'w-auto px-2 disabled:opacity-40');
+  // Eye spacing: one pill holding Closer, the value and Farther, after the
+  // photographer's sketch. Same glass as the round buttons.
+  const pillPart =
+    'flex h-full items-center justify-center rounded-full text-white transition-colors ' +
+    'hover:bg-white/15 active:bg-white/25 disabled:opacity-40 disabled:hover:bg-transparent';
   const separationControls = mode === 'stereo' && (
-    <div className="flex shrink-0 items-center gap-1">
+    <div
+      className={
+        'flex h-11 shrink-0 items-center rounded-full border border-white/25 bg-black/30 p-0.5 ' +
+        'shadow-md shadow-black/30 backdrop-blur-xl backdrop-saturate-150'
+      }
+    >
       <button
         onClick={separation.closer}
         disabled={separation.steps >= MAX_SEPARATION_STEPS}
-        className={eyesButton}
+        className={cn(pillPart, 'px-2.5')}
         aria-label="Move the pictures closer together"
         title="Closer together (−)"
       >
-        <SeparationIcon direction="in" className="h-8 w-16" />
+        <SeparationIcon direction="in" className="h-7 w-14" />
       </button>
       <button
         onClick={separation.reset}
-        className="min-w-[2.5rem] rounded-full px-1 py-2 text-center text-lg font-bold tabular-nums text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]"
+        className={cn(pillPart, 'min-w-[2.5rem] px-1 text-base font-semibold tabular-nums')}
         aria-label={`Picture spacing ${separationLabel}. Tap to reset`}
         title="Picture spacing: negative is closer, positive is farther. Tap to reset"
       >
@@ -688,11 +697,11 @@ export default function SmartViewer({
       <button
         onClick={separation.farther}
         disabled={separation.steps <= -MAX_SEPARATION_STEPS}
-        className={eyesButton}
+        className={cn(pillPart, 'px-2.5')}
         aria-label="Move the pictures farther apart"
         title="Farther apart (+)"
       >
-        <SeparationIcon direction="out" className="h-8 w-16" />
+        <SeparationIcon direction="out" className="h-7 w-14" />
       </button>
     </div>
   );
