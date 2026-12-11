@@ -32,16 +32,30 @@ export const THUMB_CACHE_PREFIX = "_cache/dropbox-thumbs";
 export const THUMB_SIZE = "w1024h768";
 
 /**
- * Bumped when the way video posters are made changes, so posters already
- * cached are made again. v2: skips a fade from black (v1 took 1 s in, which
- * was near black on videos that fade in).
+ * The version of the browser code that makes video posters. The app sends it
+ * with every poster read and save, and it is part of the cache key, so a
+ * change in how posters are made (a new version here) makes them again - and
+ * an older page still open somewhere keeps to its own, older entries instead
+ * of filling the new ones with old-style posters. v3: skips a fade from black
+ * (v1 took the frame 1 s in, near black on videos that fade in).
  */
-export const VIDEO_POSTER_VERSION = "poster-v2";
+export const VIDEO_POSTER_VERSION = "poster-v3";
 
-export async function thumbCacheKey(folderUrl: string, fileName: string, modified: string | undefined): Promise<string> {
-  // Photo thumbnails keep their keys; only video posters carry a version.
+/** A poster version as sent by the app; anything else is ignored. */
+export function posterVersionOf(value: unknown): string | undefined {
+  return typeof value === "string" && /^poster-v\d{1,3}$/.test(value) ? value : undefined;
+}
+
+export async function thumbCacheKey(
+  folderUrl: string,
+  fileName: string,
+  modified: string | undefined,
+  posterVersion?: string,
+): Promise<string> {
+  // Photo thumbnails keep their keys; a video poster carries the version of
+  // the code that made it (none from pages older than versioning).
   const parts = [folderUrl, fileName, modified ?? "", THUMB_SIZE];
-  if (isVideoName(fileName)) parts.push(VIDEO_POSTER_VERSION);
+  if (posterVersion && isVideoName(fileName)) parts.push(posterVersion);
   const data = new TextEncoder().encode(parts.join("\n"));
   const digest = await crypto.subtle.digest("SHA-256", data);
   const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");

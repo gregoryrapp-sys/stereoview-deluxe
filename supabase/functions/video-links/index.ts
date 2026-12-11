@@ -7,6 +7,7 @@ import {
   isVideoName,
   MAX_POSTER_BYTES,
   posterImageType,
+  posterVersionOf,
   STREAM_LINK_REUSE_MS,
   thumbCacheKey,
 } from "../_shared/videoMedia.ts";
@@ -131,7 +132,7 @@ function decodeBase64(value: string): Uint8Array {
 }
 
 async function savePoster(req: Request, body: Record<string, unknown>): Promise<Response> {
-  const { albumId, fileName, modified, poster } = body;
+  const { albumId, fileName, modified, poster, posterVersion } = body;
   if (typeof albumId !== "string" || typeof fileName !== "string" || typeof poster !== "string") {
     throw new HttpError(400, "albumId, fileName and poster are required");
   }
@@ -163,7 +164,12 @@ async function savePoster(req: Request, body: Record<string, unknown>): Promise<
   const type = posterImageType(bytes);
   if (!type || bytes.length > MAX_POSTER_BYTES) throw new HttpError(400, "Not a poster image.");
 
-  const key = await thumbCacheKey(album.dropbox_folder_url, fileName, typeof modified === "string" ? modified : undefined);
+  const key = await thumbCacheKey(
+    album.dropbox_folder_url,
+    fileName,
+    typeof modified === "string" ? modified : undefined,
+    posterVersionOf(posterVersion),
+  );
   const { error: uploadError } = await adminClient()
     .storage.from(PHOTOS_BUCKET)
     .upload(key, bytes, { contentType: type, cacheControl: "31536000", upsert: true });

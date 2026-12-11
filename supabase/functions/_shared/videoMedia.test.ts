@@ -22,14 +22,28 @@ describe('posterImageType', () => {
 });
 
 describe('thumbCacheKey', () => {
-  it('gives video posters a versioned key, photos their old one', async () => {
+  it('versions video poster keys by the version the page sends; photos never', async () => {
     const { THUMB_CACHE_PREFIX, THUMB_SIZE } = await import('./videoMedia');
     const digest = async (parts: string[]) => {
       const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(parts.join('\n'))));
       return `${THUMB_CACHE_PREFIX}/${Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('')}.webp`;
     };
-    expect(await thumbCacheKey('https://dropbox/f', 'p.jpg', 'm')).toBe(await digest(['https://dropbox/f', 'p.jpg', 'm', THUMB_SIZE]));
-    expect(await thumbCacheKey('https://dropbox/f', 'v.mp4', 'm')).not.toBe(await digest(['https://dropbox/f', 'v.mp4', 'm', THUMB_SIZE]));
+    const legacy = await digest(['https://dropbox/f', 'v.mp4', 'm', THUMB_SIZE]);
+    // An older page (no version) keeps the old entry.
+    expect(await thumbCacheKey('https://dropbox/f', 'v.mp4', 'm')).toBe(legacy);
+    expect(await thumbCacheKey('https://dropbox/f', 'v.mp4', 'm', 'poster-v3')).toBe(
+      await digest(['https://dropbox/f', 'v.mp4', 'm', THUMB_SIZE, 'poster-v3']),
+    );
+    expect(await thumbCacheKey('https://dropbox/f', 'p.jpg', 'm', 'poster-v3')).toBe(
+      await digest(['https://dropbox/f', 'p.jpg', 'm', THUMB_SIZE]),
+    );
+  });
+
+  it('accepts only well-formed poster versions', async () => {
+    const { posterVersionOf, VIDEO_POSTER_VERSION } = await import('./videoMedia');
+    expect(posterVersionOf(VIDEO_POSTER_VERSION)).toBe(VIDEO_POSTER_VERSION);
+    expect(posterVersionOf('../../etc')).toBeUndefined();
+    expect(posterVersionOf(3)).toBeUndefined();
   });
 
   it('is stable for the same file version and changes with the version', async () => {

@@ -8,6 +8,7 @@ import { videoContentType } from '@/lib/media';
 import { findSavedUpload, resumableUpload, videoUploadFingerprint } from '@/lib/resumableUpload';
 import { albumAlignment, type StereoAlignment } from '@/lib/stereoAlign/types';
 import { folderVideoLink, linkedVideoOf, parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
+import { VIDEO_POSTER_VERSION } from '../../supabase/functions/_shared/videoMedia';
 import type {
   AlbumRecord,
   EventRecord,
@@ -776,7 +777,7 @@ export async function fetchDropboxPosterBlob({
 }): Promise<Blob | null> {
   const { data, error } = await supabase.functions.invoke('dropbox-file', {
     region: FUNCTIONS_REGION,
-    body: { folderUrl, fileName, variant: 'thumbnail', modified },
+    body: { folderUrl, fileName, variant: 'thumbnail', modified, posterVersion: VIDEO_POSTER_VERSION },
   });
   if (error) {
     const failure = await functionFailure(error);
@@ -854,7 +855,14 @@ export async function saveDropboxPoster({
 }): Promise<void> {
   const { error } = await supabase.functions.invoke('video-links', {
     region: FUNCTIONS_REGION,
-    body: { action: 'savePoster', albumId, fileName, modified, poster: await blobToBase64(poster) },
+    body: {
+      action: 'savePoster',
+      albumId,
+      fileName,
+      modified,
+      posterVersion: VIDEO_POSTER_VERSION,
+      poster: await blobToBase64(poster),
+    },
   });
   if (error) throw new Error((await functionFailure(error)).message);
 }
