@@ -12,6 +12,7 @@ interface TouchPoint {
 }
 
 const MIN_SCALE = 0.5;
+/** Default zoom limit; callers can set their own (see options.maxScale). */
 const MAX_SCALE = 10;
 const DOUBLE_TAP_ZOOM = 2.5;
 const DEFAULT_SCALE = 1;
@@ -59,8 +60,11 @@ export function useStereoGestures(
     singleEye?: boolean;
     /** A downward swipe at normal size (portrait closes the viewer with it). */
     onSwipeDown?: () => void;
+    /** Pinch zoom limit (default 10x). */
+    maxScale?: number;
   } = {},
 ) {
+  const maxScale = options.maxScale ?? MAX_SCALE;
   const eyeWidth = options.singleEye ? containerWidth : containerWidth / 2;
   const onSwipeDownRef = useRef(options.onSwipeDown);
   onSwipeDownRef.current = options.onSwipeDown;
@@ -157,7 +161,7 @@ export function useStereoGestures(
       // Pinch zoom
       const currentDistance = getDistance(e.touches);
       const scaleChange = currentDistance / initialPinchDistanceRef.current;
-      const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, initialScaleRef.current * scaleChange));
+      const newScale = Math.max(MIN_SCALE, Math.min(maxScale, initialScaleRef.current * scaleChange));
 
       setState(prev => {
         const clamped = clampTranslate(prev.translateX, prev.translateY, newScale);
@@ -193,7 +197,7 @@ export function useStereoGestures(
         };
       });
     }
-  }, [state.scale, clampTranslate, transformDelta]);
+  }, [state.scale, maxScale, clampTranslate, transformDelta]);
 
   const handleTouchEnd = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 0) {
