@@ -4,10 +4,11 @@ import { FUNCTIONS_REGION, PHOTOS_BUCKET, SUPABASE_KEY, SUPABASE_URL, supabase }
 import { deriveThumbPath, photoObjectPath, type ThumbExtension } from '@/lib/photoPaths';
 import { type PhotoFiles, unusedObjects } from '@/lib/photoFiles';
 import { makeSbsThumbnail, makeSbsVideoThumbnail, type SbsThumbnail } from '@/lib/makeThumbnail';
-import { videoContentType } from '@/lib/media';
+import { isVideoPath, videoContentType } from '@/lib/media';
 import { findSavedUpload, resumableUpload, videoUploadFingerprint } from '@/lib/resumableUpload';
 import { albumAlignment, type StereoAlignment } from '@/lib/stereoAlign/types';
 import { folderVideoLink, linkedVideoOf, parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
+import { VIDEO_POSTER_VERSION } from '../../supabase/functions/_shared/videoMedia';
 import type {
   AlbumRecord,
   EventRecord,
@@ -694,15 +695,31 @@ export async function fetchDropboxPhotos(
  *
  * Returns null for a folder that contains no images.
  */
-export async function fetchDropboxFolderCover(folderUrl: string): Promise<DropboxFile | null> {
+/**
+ * The file a Live Dropbox folder's default cover comes from: its first image
+ * by name. With `includeVideos`, a folder holding only videos gives its first
+ * video (show it with dropboxCoverBlob, which knows to use the poster).
+ */
+export async function fetchDropboxFolderCover(
+  folderUrl: string,
+  { includeVideos = false }: { includeVideos?: boolean } = {},
+): Promise<DropboxFile | null> {
   const { data, error } = await supabase.functions.invoke('list-dropbox-files', {
     region: FUNCTIONS_REGION,
-    body: { folderUrl, coverOnly: true, namesOnly: true },
+    body: { folderUrl, coverOnly: true, namesOnly: true, includeVideos },
   });
   if (error) {
     throw new Error(error.message || 'Failed to fetch Dropbox cover');
   }
-  return (data as DropboxFile | null) ?? null;
+  const cover = (data as DropboxFile | null) ?? null;
+  if (cover || !includeVideos) return cover;
+  // No image in the folder. A list-dropbox-files deployed before the video
+  // fallback answers null here, so find the first video from the full
+  // listing instead - one more call, only for folders without any image.
+  const videos = (await fetchDropboxPhotos(folderUrl, { includeVideos: true }))
+    .filter((file) => isVideoPath(file.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return videos[0] ?? null;
 }
 
 export async function fetchDropboxPhoto(folderUrl: string, fileName: string): Promise<DropboxFile> {
@@ -776,7 +793,7 @@ export async function fetchDropboxPosterBlob({
 }): Promise<Blob | null> {
   const { data, error } = await supabase.functions.invoke('dropbox-file', {
     region: FUNCTIONS_REGION,
-    body: { folderUrl, fileName, variant: 'thumbnail', modified },
+    body: { folderUrl, fileName, variant: 'thumbnail', modified, posterVersion: VIDEO_POSTER_VERSION },
   });
   if (error) {
     const failure = await functionFailure(error);
@@ -854,7 +871,14 @@ export async function saveDropboxPoster({
 }): Promise<void> {
   const { error } = await supabase.functions.invoke('video-links', {
     region: FUNCTIONS_REGION,
-    body: { action: 'savePoster', albumId, fileName, modified, poster: await blobToBase64(poster) },
+    body: {
+      action: 'savePoster',
+      albumId,
+      fileName,
+      modified,
+      posterVersion: VIDEO_POSTER_VERSION,
+      poster: await blobToBase64(poster),
+    },
   });
   if (error) throw new Error((await functionFailure(error)).message);
 }

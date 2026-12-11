@@ -3,6 +3,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Cloud, FolderOpen, Images, Lock, Settings, User } from 'lucide-react';
 import StereoThumbnail from '@/components/StereoThumbnail';
 import CollectionDescription from '@/components/CollectionDescription';
+import { dropboxCoverBlob } from '@/lib/dropboxVideoPoster';
 import ViewingTips from '@/components/ViewingTips';
 import { singleAlbumOf } from '@/lib/singleAlbum';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
@@ -15,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAuth } from '@/contexts/AuthContext';
 import PinGate from '@/components/PinGate';
 import { fetchGallery, type LockedInfo } from '@/lib/accessGrant';
-import { fetchDropboxFolderCover, fetchDropboxThumbnailBlob, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
+import { fetchDropboxFolderCover, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
@@ -160,9 +161,10 @@ export default function PublicProfile() {
       const objectUrls: string[] = [];
       const results = await Promise.allSettled(
         coversToFetch.map(async (item) => {
-          const name = item.imageName ?? (await fetchDropboxFolderCover(item.folderUrl))?.name;
+          const first = item.imageName ? null : await fetchDropboxFolderCover(item.folderUrl, { includeVideos: true });
+          const name = item.imageName ?? first?.name;
           if (!name) return { id: item.id, src: '', name: '' };
-          const blob = await fetchDropboxThumbnailBlob({ folderUrl: item.folderUrl, fileName: name });
+          const blob = await dropboxCoverBlob({ folderUrl: item.folderUrl, fileName: name, modified: first?.client_modified });
           const src = URL.createObjectURL(blob);
           objectUrls.push(src);
           return { id: item.id, src, name };

@@ -120,9 +120,54 @@ export async function makeSbsThumbnail(source: Blob): Promise<SbsThumbnail> {
   }
 }
 
-/** Seconds into a video for its poster: past a fade-in, but early. */
-const POSTER_SECONDS = 1;
+/**
+ * Moments tried for a video's poster, in seconds. Many videos open with a
+ * fade from black (Gregory's concert video is near black at 1 s and fully up
+ * by 5 s), so the first moment bright enough wins; failing that, the
+ * brightest one tried. Each try reads only the bytes around that moment.
+ */
+const POSTER_CANDIDATE_SECONDS = [1, 3, 5, 10];
+/** Mean luminance (0-255) a poster frame needs to count as "not a fade". */
+const POSTER_MIN_BRIGHTNESS = 40;
 const POSTER_TIMEOUT_MS = 30_000;
+
+/** Mean luminance of the frame on screen, from a tiny copy; null if unreadable. */
+function frameBrightness(video: HTMLVideoElement): number | null {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 18;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    return sum / (data.length / 4);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The moments to try for a video of this length: the candidates inside it,
+ * or its middle when it is shorter than the first one.
+ */
+export function posterMoments(duration: number): number[] {
+  if (!Number.isFinite(duration) || duration <= 0) return [POSTER_CANDIDATE_SECONDS[0]];
+  const inside = POSTER_CANDIDATE_SECONDS.filter((t) => t < duration);
+  return inside.length > 0 ? inside : [duration / 2];
+}
+
+/** Picks the poster moment: the first bright enough, else the brightest (null brightness = take it). */
+export function pickPosterMoment(tries: { at: number; brightness: number | null }[]): number {
+  let best = tries[0];
+  for (const attempt of tries) {
+    if (attempt.brightness === null || attempt.brightness >= POSTER_MIN_BRIGHTNESS) return attempt.at;
+    if ((attempt.brightness ?? 0) > (best.brightness ?? 0)) best = attempt;
+  }
+  return best.at;
+}
 
 /**
  * A side-by-side video's poster, the same shape as a photo thumbnail (both
@@ -149,12 +194,21 @@ export async function makeSbsVideoThumbnail(source: Blob | string): Promise<SbsT
     const loaded = once('loadeddata');
     video.src = objectUrl ?? (source as string);
     await loaded;
-    const target = Math.min(POSTER_SECONDS, Number.isFinite(video.duration) ? video.duration / 2 : POSTER_SECONDS);
-    if (target > 0) {
+    const seekTo = async (seconds: number) => {
+      if (video.currentTime === seconds) return;
       const seeked = once('seeked');
-      video.currentTime = target;
+      video.currentTime = seconds;
       await seeked;
+    };
+    const tries: { at: number; brightness: number | null }[] = [];
+    for (const at of posterMoments(video.duration)) {
+      await seekTo(at);
+      const brightness = frameBrightness(video);
+      tries.push({ at, brightness });
+      // Unreadable (no way to judge) or bright enough: this one will do.
+      if (brightness === null || brightness >= POSTER_MIN_BRIGHTNESS) break;
     }
+    await seekTo(pickPosterMoment(tries));
     return await encodeThumbnail(video, video.videoWidth, video.videoHeight);
   } finally {
     video.removeAttribute('src');

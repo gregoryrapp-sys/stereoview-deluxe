@@ -4,8 +4,8 @@
  *
  * Videos are never pulled through our functions. The browser streams them
  * straight from Dropbox with a temporary link (range requests, CORS allowed),
- * and the grid shows a poster made in the browser from the first second,
- * cached beside the Dropbox photo thumbnails.
+ * and the grid shows a poster made in the browser from an early frame that
+ * is not a fade from black, cached beside the Dropbox photo thumbnails.
  */
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v"];
@@ -31,8 +31,32 @@ export const THUMB_CACHE_PREFIX = "_cache/dropbox-thumbs";
 /** bestfit: a 2:1 side-by-side lands at 1024x512, the same width as our own thumbnails. */
 export const THUMB_SIZE = "w1024h768";
 
-export async function thumbCacheKey(folderUrl: string, fileName: string, modified: string | undefined): Promise<string> {
-  const data = new TextEncoder().encode([folderUrl, fileName, modified ?? "", THUMB_SIZE].join("\n"));
+/**
+ * The version of the browser code that makes video posters. The app sends it
+ * with every poster read and save, and it is part of the cache key, so a
+ * change in how posters are made (a new version here) makes them again - and
+ * an older page still open somewhere keeps to its own, older entries instead
+ * of filling the new ones with old-style posters. v3: skips a fade from black
+ * (v1 took the frame 1 s in, near black on videos that fade in).
+ */
+export const VIDEO_POSTER_VERSION = "poster-v3";
+
+/** A poster version as sent by the app; anything else is ignored. */
+export function posterVersionOf(value: unknown): string | undefined {
+  return typeof value === "string" && /^poster-v\d{1,3}$/.test(value) ? value : undefined;
+}
+
+export async function thumbCacheKey(
+  folderUrl: string,
+  fileName: string,
+  modified: string | undefined,
+  posterVersion?: string,
+): Promise<string> {
+  // Photo thumbnails keep their keys; a video poster carries the version of
+  // the code that made it (none from pages older than versioning).
+  const parts = [folderUrl, fileName, modified ?? "", THUMB_SIZE];
+  if (posterVersion && isVideoName(fileName)) parts.push(posterVersion);
+  const data = new TextEncoder().encode(parts.join("\n"));
   const digest = await crypto.subtle.digest("SHA-256", data);
   const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
   return `${THUMB_CACHE_PREFIX}/${hex}.webp`;

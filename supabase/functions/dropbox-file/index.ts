@@ -7,7 +7,7 @@ import {
   isThumbnailUnsupported,
 } from "../_shared/dropbox.ts";
 import { adminClient } from "../_shared/supabaseAdmin.ts";
-import { isVideoName, THUMB_SIZE, thumbCacheKey } from "../_shared/videoMedia.ts";
+import { isVideoName, posterVersionOf, THUMB_SIZE, thumbCacheKey } from "../_shared/videoMedia.ts";
 
 /**
  * Byte proxy for a single file in a public Dropbox shared folder.
@@ -89,7 +89,7 @@ async function handler(req: Request) {
   }
 
   try {
-    const { folderUrl, fileName, variant, modified } = await req.json();
+    const { folderUrl, fileName, variant, modified, posterVersion } = await req.json();
 
     if (!folderUrl || !fileName) {
       return new Response(
@@ -106,7 +106,12 @@ async function handler(req: Request) {
       if (variant !== "thumbnail") {
         return json({ error: "Videos stream from Dropbox directly; use video-links." }, 400);
       }
-      const key = await thumbCacheKey(folderUrl, fileName, typeof modified === "string" ? modified : undefined);
+      const key = await thumbCacheKey(
+        folderUrl,
+        fileName,
+        typeof modified === "string" ? modified : undefined,
+        posterVersionOf(posterVersion),
+      );
       const cached = await adminClient().storage.from(PHOTOS_BUCKET).download(key);
       if (!cached.error && cached.data) return bytes(cached.data, { "X-Thumb-Cache": "hit" });
       return json({ error: "No poster yet" }, 404);
