@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Loader2, Pause, Play, Share2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Loader2, Pause, Play, Share2, X } from 'lucide-react';
 import type { Photo } from '@/data/photos';
 import { useStereoGestures } from '@/hooks/useStereoGestures';
 import { useProcessedImage, usePreloadImages, useStereoSource } from '@/hooks/useProcessedImage';
@@ -248,7 +248,7 @@ export default function SmartViewer({
   const imageError = sourceRects ? null : splitError;
   const videoSource = useVideoSource(galleryPhoto, isVideo);
   const video = useSbsVideo({ src: videoSource.src, swapped: storedAlignment.swapped });
-  const { togglePlay: toggleVideoPlay, toggleMute: toggleVideoMute } = video;
+  const { togglePlay: toggleVideoPlay } = video;
 
   // The viewer's own spacing between the eyes, kept on this device.
   const separation = useEyeSeparation();
@@ -292,8 +292,6 @@ export default function SmartViewer({
         onClose();
       } else if (isVideo && (event.key === ' ' || event.key === 'k')) {
         toggleVideoPlay();
-      } else if (isVideo && event.key === 'm') {
-        toggleVideoMute();
       } else {
         return;
       }
@@ -303,7 +301,7 @@ export default function SmartViewer({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [hasPrevious, hasNext, onPrevious, onNext, onClose, isVideo, toggleVideoPlay, toggleVideoMute]);
+  }, [hasPrevious, hasNext, onPrevious, onNext, onClose, isVideo, toggleVideoPlay]);
 
   // One stage for both the placeholder and the sharp eyes. Until the split
   // result exists, the eye's shape comes from the grid thumbnail (half its
@@ -624,8 +622,6 @@ export default function SmartViewer({
       src={videoSource.src ?? undefined}
       crossOrigin={videoSource.cors ? 'anonymous' : undefined}
       playsInline
-      muted
-      autoPlay
       loop
       preload="auto"
       aria-hidden
@@ -633,14 +629,12 @@ export default function SmartViewer({
     />
   );
 
-  // Play / sound / position, bottom left, showing and hiding with the other controls.
+  // Play / position, bottom left, showing and hiding with the other controls.
+  // No mute button: videos play with sound (see useSbsVideo).
   const videoControls = isVideo && !error && (
     <>
       <button onClick={video.togglePlay} className={navButton} aria-label={video.playing ? 'Pause' : 'Play'}>
         {video.playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}
-      </button>
-      <button onClick={video.toggleMute} className={navButton} aria-label={video.muted ? 'Unmute' : 'Mute'}>
-        {video.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
       </button>
       <input
         type="range"

@@ -31,12 +31,10 @@ export interface SbsVideo {
   /** A frame has been drawn: the poster placeholder can go. */
   ready: boolean;
   playing: boolean;
-  muted: boolean;
   currentTime: number;
   duration: number;
   error: string | null;
   togglePlay: () => void;
-  toggleMute: () => void;
   seek: (seconds: number) => void;
 }
 
@@ -58,7 +56,6 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
   const [eyeSize, setEyeSize] = useState<EyeSize | null>(null);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -99,23 +96,21 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
   }, []);
   const videoRef = useCallback((element: HTMLVideoElement | null) => {
     videoEl.current = element as FrameVideo | null;
-    // React does not reliably reflect `muted` from markup, and browsers only
-    // autoplay muted video; set it on the element before loading starts.
+    // Sound on by default (there is no mute button). Set on the element:
+    // React does not reliably reflect `muted` from markup.
     if (element) {
-      element.defaultMuted = true;
-      element.muted = true;
+      element.defaultMuted = false;
+      element.muted = false;
     }
     setVideoMount((n) => n + 1);
   }, []);
 
-  // A new video starts from scratch: no frame, no error, muted autoplay
-  // (browsers only autoplay muted; the speaker button unmutes).
+  // A new video starts from scratch: no frame, no error, sound on.
   useEffect(() => {
-    if (videoEl.current) videoEl.current.muted = true;
+    if (videoEl.current) videoEl.current.muted = false;
     setEyeSize(null);
     setReady(false);
     setPlaying(false);
-    setMuted(true);
     setCurrentTime(0);
     setDuration(0);
     setError(null);
@@ -169,7 +164,32 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
       draw();
     };
     const onTime = () => setCurrentTime(video.currentTime);
-    const onVolume = () => setMuted(video.muted);
+    // Start playing, with sound. A browser allows sound only soon after a tap
+    // or click, and a Dropbox video's address takes a moment to arrive, so
+    // iPhone Safari in particular may refuse: then play silently and turn
+    // the sound on at the next tap or key press anywhere (no mute button).
+    let started = false;
+    let stopWaitingForTap = () => {};
+    const start = () => {
+      if (started) return;
+      started = true;
+      video.muted = false;
+      video.play().catch((reason) => {
+        if ((reason as Error)?.name !== 'NotAllowedError') return;
+        video.muted = true;
+        void video.play().catch(() => undefined);
+        const soundOn = () => {
+          stopWaitingForTap();
+          video.muted = false;
+        };
+        document.addEventListener('pointerdown', soundOn, true);
+        document.addEventListener('keydown', soundOn, true);
+        stopWaitingForTap = () => {
+          document.removeEventListener('pointerdown', soundOn, true);
+          document.removeEventListener('keydown', soundOn, true);
+        };
+      });
+    };
     // Read the failure from the player itself: canPlayType is no guide here
     // (desktop Chrome answers "" for HEVC and then plays it fine).
     const onError = () => {
@@ -188,11 +208,12 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
     video.addEventListener('play', onPlay);
     video.addEventListener('pause', onPause);
     video.addEventListener('timeupdate', onTime);
-    video.addEventListener('volumechange', onVolume);
+    video.addEventListener('canplay', start);
     video.addEventListener('error', onError);
     if (video.readyState >= 1) onMetadata();
     if (video.readyState >= 2) draw();
     if (!video.paused) onPlay();
+    if (video.readyState >= 3) start();
 
     return () => {
       stopFrames();
@@ -202,7 +223,8 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
       video.removeEventListener('play', onPlay);
       video.removeEventListener('pause', onPause);
       video.removeEventListener('timeupdate', onTime);
-      video.removeEventListener('volumechange', onVolume);
+      video.removeEventListener('canplay', start);
+      stopWaitingForTap();
       video.removeEventListener('error', onError);
     };
   }, [src, draw, videoMount]);
@@ -219,14 +241,6 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
     else video.pause();
   }, []);
 
-  const toggleMute = useCallback(() => {
-    const video = videoEl.current;
-    if (!video) return;
-    video.muted = !video.muted;
-    // Unmuting is a user gesture; resume if the browser had held playback back.
-    if (!video.muted && video.paused) void video.play().catch(() => undefined);
-  }, []);
-
   const seek = useCallback((seconds: number) => {
     const video = videoEl.current;
     if (!video || !Number.isFinite(seconds)) return;
@@ -240,12 +254,10 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
     eyeSize,
     ready,
     playing,
-    muted,
     currentTime,
     duration,
     error,
     togglePlay,
-    toggleMute,
     seek,
   };
 }
