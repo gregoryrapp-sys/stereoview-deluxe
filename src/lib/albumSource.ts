@@ -53,3 +53,22 @@ export function dropboxFolderLinkProblem(input: string): string | null {
   }
   return 'This Dropbox link is not a shared folder link. In Dropbox, open the folder, choose Share → Copy link, and paste it here.';
 }
+
+export type AlbumSourceKind = 'upload' | 'dropbox-live' | 'dropbox-sync';
+
+/**
+ * Where an album's photos come from, as the owner names it: uploaded by hand,
+ * streamed live from a Dropbox folder, or imported from one and kept in sync.
+ */
+export function albumSourceKind(
+  album: Pick<AlbumRecord, 'source_type'> & { import_state?: AlbumRecord['import_state'] },
+): AlbumSourceKind {
+  if (album.source_type !== 'dropbox') return 'upload';
+  return isImportedDropboxAlbum(album) ? 'dropbox-sync' : 'dropbox-live';
+}
+
+export const ALBUM_SOURCE_LABEL: Record<AlbumSourceKind, string> = {
+  upload: 'Manual Upload',
+  'dropbox-live': 'Dropbox Live',
+  'dropbox-sync': 'Dropbox Sync',
+};

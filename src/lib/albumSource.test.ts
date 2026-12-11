@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropboxFolderLinkProblem } from './albumSource';
+import { albumSourceKind, dropboxFolderLinkProblem } from './albumSource';
 
 describe('dropboxFolderLinkProblem', () => {
   it('accepts shared folder links', () => {
@@ -24,5 +24,19 @@ describe('dropboxFolderLinkProblem', () => {
 
   it('rejects other Dropbox pages', () => {
     expect(dropboxFolderLinkProblem('https://www.dropbox.com/home/Photos/9-Brunch')).toMatch(/not a shared folder link/);
+  });
+});
+
+describe('albumSourceKind', () => {
+  it('names uploaded, live and imported albums', () => {
+    expect(albumSourceKind({ source_type: 'upload', import_state: null })).toBe('upload');
+    expect(albumSourceKind({ source_type: 'dropbox', import_state: 'live' })).toBe('dropbox-live');
+    expect(albumSourceKind({ source_type: 'dropbox', import_state: null })).toBe('dropbox-live');
+    expect(albumSourceKind({ source_type: 'dropbox', import_state: 'imported' })).toBe('dropbox-sync');
+  });
+
+  it('keeps an album live until its import succeeds', () => {
+    expect(albumSourceKind({ source_type: 'dropbox', import_state: 'importing' })).toBe('dropbox-live');
+    expect(albumSourceKind({ source_type: 'dropbox', import_state: 'failed' })).toBe('dropbox-live');
   });
 });

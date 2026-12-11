@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import ShareLinkField from '@/components/ShareLinkField';
+import { SectionPanel } from '@/components/SectionPanel';
 
 export type PrivacyLevel = 'profile' | 'event' | 'album';
 
@@ -47,6 +48,7 @@ interface PrivacySettingsProps {
   shareUrl?: string;
   /** The slug in the form differs from the saved one. */
   shareUrlStale?: boolean;
+  className?: string;
 }
 
 /**
@@ -88,6 +90,7 @@ export const PrivacySettings: React.FC<PrivacySettingsProps> = ({
   pendingChange = null,
   shareUrl,
   shareUrlStale = false,
+  className,
 }) => {
   const [passwordInput, setPasswordInput] = useState('');
 
@@ -111,13 +114,12 @@ export const PrivacySettings: React.FC<PrivacySettingsProps> = ({
   const pinMissing = !isPrivacyValid({ isPublic, passwordSet, pendingChange });
 
   return (
-    <div className="space-y-5 rounded-lg border p-4">
-      <h3 className="text-lg font-medium">Accessibility</h3>
-
+    <SectionPanel title="Accessibility" className={className} bodyClassName="space-y-3">
       {/* Where it appears */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <Label className="text-sm font-medium">Where it appears</Label>
         <RadioGroup
+          className="gap-1.5"
           value={isListed ? 'public' : 'private'}
           onValueChange={(value) => onIsListedChange(value === 'public')}
         >
@@ -137,7 +139,7 @@ export const PrivacySettings: React.FC<PrivacySettingsProps> = ({
       </div>
 
       {/* PIN */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <div className="flex items-center space-x-2">
           <Checkbox
             id={`${level}-require-pin`}
@@ -213,6 +215,6 @@ export const PrivacySettings: React.FC<PrivacySettingsProps> = ({
           <ShareLinkField url={shareUrl} emphasize={!isListed} stale={shareUrlStale} />
         </div>
       )}
-    </div>
+    </SectionPanel>
   );
 };
