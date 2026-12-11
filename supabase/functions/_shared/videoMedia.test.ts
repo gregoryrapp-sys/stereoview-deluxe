@@ -22,6 +22,16 @@ describe('posterImageType', () => {
 });
 
 describe('thumbCacheKey', () => {
+  it('gives video posters a versioned key, photos their old one', async () => {
+    const { THUMB_CACHE_PREFIX, THUMB_SIZE } = await import('./videoMedia');
+    const digest = async (parts: string[]) => {
+      const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(parts.join('\n'))));
+      return `${THUMB_CACHE_PREFIX}/${Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('')}.webp`;
+    };
+    expect(await thumbCacheKey('https://dropbox/f', 'p.jpg', 'm')).toBe(await digest(['https://dropbox/f', 'p.jpg', 'm', THUMB_SIZE]));
+    expect(await thumbCacheKey('https://dropbox/f', 'v.mp4', 'm')).not.toBe(await digest(['https://dropbox/f', 'v.mp4', 'm', THUMB_SIZE]));
+  });
+
   it('is stable for the same file version and changes with the version', async () => {
     const a = await thumbCacheKey('https://dropbox/f', 'v.mp4', '2026-01-01');
     expect(a).toMatch(/^_cache\/dropbox-thumbs\/[0-9a-f]{64}\.webp$/);

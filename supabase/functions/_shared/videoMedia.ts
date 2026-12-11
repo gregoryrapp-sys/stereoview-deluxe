@@ -4,8 +4,8 @@
  *
  * Videos are never pulled through our functions. The browser streams them
  * straight from Dropbox with a temporary link (range requests, CORS allowed),
- * and the grid shows a poster made in the browser from the first second,
- * cached beside the Dropbox photo thumbnails.
+ * and the grid shows a poster made in the browser from an early frame that
+ * is not a fade from black, cached beside the Dropbox photo thumbnails.
  */
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".m4v"];
@@ -31,8 +31,18 @@ export const THUMB_CACHE_PREFIX = "_cache/dropbox-thumbs";
 /** bestfit: a 2:1 side-by-side lands at 1024x512, the same width as our own thumbnails. */
 export const THUMB_SIZE = "w1024h768";
 
+/**
+ * Bumped when the way video posters are made changes, so posters already
+ * cached are made again. v2: skips a fade from black (v1 took 1 s in, which
+ * was near black on videos that fade in).
+ */
+export const VIDEO_POSTER_VERSION = "poster-v2";
+
 export async function thumbCacheKey(folderUrl: string, fileName: string, modified: string | undefined): Promise<string> {
-  const data = new TextEncoder().encode([folderUrl, fileName, modified ?? "", THUMB_SIZE].join("\n"));
+  // Photo thumbnails keep their keys; only video posters carry a version.
+  const parts = [folderUrl, fileName, modified ?? "", THUMB_SIZE];
+  if (isVideoName(fileName)) parts.push(VIDEO_POSTER_VERSION);
+  const data = new TextEncoder().encode(parts.join("\n"));
   const digest = await crypto.subtle.digest("SHA-256", data);
   const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
   return `${THUMB_CACHE_PREFIX}/${hex}.webp`;
