@@ -62,21 +62,31 @@ function formatBytes(bytes: number): string {
 interface AlbumUploadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  albumId: string;
+  /** Omitted only with `prepareDestination`. */
+  albumId?: string;
   albumTitle: string;
-  eventId: string;
+  eventId?: string;
   ownerId: string;
-  /** Called once after a run that uploaded at least one photo, so the page can refresh. */
-  onUploaded: () => void;
+  /** Files already chosen elsewhere (QuickView), listed when the dialog opens. */
+  initialFiles?: File[];
+  /**
+   * Finds or creates the album when the upload starts, so cancelling the
+   * dialog leaves no empty album behind.
+   */
+  prepareDestination?: () => Promise<{ albumId: string; eventId: string }>;
+  /** Called once after a run, with the files that made it, so the page can refresh. */
+  onUploaded: (uploaded: File[]) => void;
 }
 
 export default function AlbumUploadDialog({
   open,
   onOpenChange,
-  albumId,
+  albumId: givenAlbumId,
   albumTitle,
-  eventId,
+  eventId: givenEventId,
   ownerId,
+  initialFiles,
+  prepareDestination,
   onUploaded,
 }: AlbumUploadDialogProps) {
   const [queue, setQueue] = useState<QueuedFile[]>([]);
@@ -135,6 +145,15 @@ export default function AlbumUploadDialog({
       });
     }
   };
+
+  // Files handed over by the opener, once per opening.
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  const initialFilesRef = useRef(initialFiles);
+  initialFilesRef.current = initialFiles;
+  useEffect(() => {
+    if (open) addFilesRef.current(initialFilesRef.current ?? null);
+  }, [open]);
 
   // Drag and drop onto the dialog. A drop anywhere else in the window would
   // make the browser open the image and leave the app, so while files can
@@ -203,6 +222,27 @@ export default function AlbumUploadDialog({
     if (queue.length === 0) return;
     setStep('uploading');
 
+    let albumId = givenAlbumId;
+    let eventId = givenEventId;
+    if (prepareDestination) {
+      try {
+        ({ albumId, eventId } = await prepareDestination());
+      } catch (error) {
+        setStep('select');
+        toast({
+          title: 'Could not create the album',
+          description: error instanceof Error ? error.message : (error as { message?: string })?.message ?? 'Please try again.',
+          variant: 'destructive',
+        });
+        return;
+      }
+    }
+    if (!albumId || !eventId) {
+      setStep('select');
+      return;
+    }
+    const uploaded: File[] = [];
+
     // Snapshot the order now so the index used for prefix naming is stable even
     // though queue state is being mutated as uploads settle.
     const batch = queue.map((item, index) => ({ item, index }));
@@ -229,6 +269,7 @@ export default function AlbumUploadDialog({
           } else {
             await uploadSbsPhoto({ albumId, eventId, ownerId, file, alt });
           }
+          uploaded.push(item.file);
           setStatus(item.id, 'done');
         } catch (error) {
           // One bad file must not abandon the rest of the batch. The old loop
@@ -244,7 +285,7 @@ export default function AlbumUploadDialog({
     );
 
     setStep('summary');
-    onUploaded();
+    onUploaded(uploaded);
   };
 
   const requestClose = (nextOpen: boolean) => {
@@ -255,7 +296,8 @@ export default function AlbumUploadDialog({
     if (isUploading) return;
 
     const hasUnsent = queue.some((item) => item.status === 'pending');
-    if (hasUnsent && !window.confirm('Discard the selected photos without uploading?')) {
+    // Files handed over by the opener are still there after closing.
+    if (hasUnsent && !initialFiles && !window.confirm('Discard the selected photos without uploading?')) {
       return;
     }
 
@@ -272,10 +314,16 @@ export default function AlbumUploadDialog({
         onInteractOutside={(event) => isUploading && event.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>Upload photos and videos</DialogTitle>
+          <DialogTitle>{initialFiles ? 'Save to album' : 'Upload photos and videos'}</DialogTitle>
           <DialogDescription>
-            Add side-by-side stereo images, Apple spatial photos (.HEIC) or side-by-side videos
-            (MP4/MOV) to {albumTitle}. You can select several files at once.
+            {initialFiles ? (
+              <>These files are uploaded to {albumTitle}.</>
+            ) : (
+              <>
+                Add side-by-side stereo images, Apple spatial photos (.HEIC) or side-by-side videos
+                (MP4/MOV) to {albumTitle}. You can select several files at once.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -290,24 +338,26 @@ export default function AlbumUploadDialog({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
-            <div className="space-y-2">
-              <Label htmlFor="album-upload-files">Choose files</Label>
-              <Input
-                id="album-upload-files"
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPTED_TYPES}
-                multiple
-                onChange={(event) => {
-                  addFiles(event.target.files);
-                  // Allow re-picking the same file after removing it from the list.
-                  event.target.value = '';
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                {dragActive ? 'Drop to add them to the list.' : 'Or drag photos and videos from your computer and drop them here.'}
-              </p>
-            </div>
+            {!initialFiles && (
+              <div className="space-y-2">
+                <Label htmlFor="album-upload-files">Choose files</Label>
+                <Input
+                  id="album-upload-files"
+                  ref={fileInputRef}
+                  type="file"
+                  accept={ACCEPTED_TYPES}
+                  multiple
+                  onChange={(event) => {
+                    addFiles(event.target.files);
+                    // Allow re-picking the same file after removing it from the list.
+                    event.target.value = '';
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {dragActive ? 'Drop to add them to the list.' : 'Or drag photos and videos from your computer and drop them here.'}
+                </p>
+              </div>
+            )}
 
             {queue.length > 0 && (
               <>
