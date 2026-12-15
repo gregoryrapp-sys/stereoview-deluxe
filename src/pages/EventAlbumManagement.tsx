@@ -1110,8 +1110,9 @@ export default function EventAlbumManagement() {
     : eventId
       ? !!eventTitle && !!eventSlug && eventPrivacyValid
       : !!profileSlug && profilePrivacyValid;
+  // The Save buttons are grayed out while there is nothing to save.
   const saveAlbumButton = (
-    <Button className={SECTION_SAVE_BUTTON_CLASS} onClick={saveAlbum} disabled={!canSaveAlbum || isSaving}>
+    <Button className={SECTION_SAVE_BUTTON_CLASS} onClick={saveAlbum} disabled={!canSaveAlbum || isSaving || !hasUnsavedChanges}>
       Save Album
     </Button>
   );
@@ -1262,7 +1263,7 @@ export default function EventAlbumManagement() {
                   />
                 </div>
                 <div className="flex flex-wrap gap-2 md:col-span-3">
-                  <Button variant="secondary" onClick={saveProfile} disabled={!profileSlug || isSaving || !profilePrivacyValid}>
+                  <Button variant="secondary" onClick={saveProfile} disabled={!profileSlug || isSaving || !profilePrivacyValid || !hasUnsavedChanges}>
                     Save Photographer Page
                   </Button>
                 </div>
@@ -1362,7 +1363,7 @@ export default function EventAlbumManagement() {
                   pendingChange={eventPendingPin}
                 />
               </div>
-              <Button className={SECTION_SAVE_BUTTON_CLASS} onClick={saveEvent} disabled={!eventTitle || !eventSlug || isSaving || !eventPrivacyValid}>
+              <Button className={SECTION_SAVE_BUTTON_CLASS} onClick={saveEvent} disabled={!eventTitle || !eventSlug || isSaving || !eventPrivacyValid || !hasUnsavedChanges}>
                 Save Event
               </Button>
             </SectionPanel>
