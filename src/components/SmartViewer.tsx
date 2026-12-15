@@ -768,12 +768,6 @@ export default function SmartViewer({
     </div>
   );
 
-  const zoomBadge = Math.abs(scale - 1) > 0.01 && (
-    <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-secondary/60 px-3 py-1 text-sm text-muted-foreground backdrop-blur-sm">
-      {Math.round(scale * 100)}%
-    </div>
-  );
-
   // --- Render Logic ---
   if (mode === '2d') {
     return (
@@ -801,7 +795,6 @@ export default function SmartViewer({
         {rotateHint}
         {bottomLeftBar}
         {navButtons}
-        {zoomBadge}
       </div>
     );
   }
@@ -841,7 +834,6 @@ export default function SmartViewer({
       {flipButton}
       {bottomLeftBar}
       {navButtons}
-      {zoomBadge}
     </div>
   );
 }

@@ -57,6 +57,34 @@ describe('useStereoGestures', () => {
     expect(hook.result.current.scale).toBe(20);
   });
 
+  // Second finger lifts last, as it often does; `to` is where each finger ends.
+  function quickPinch(hook: Hook, from: [number, number], to: [number, number]) {
+    act(() => { hook.result.current.handleTouchStart(start(from[0], 250)); });
+    act(() => { hook.result.current.handleTouchStart(two(...from)); });
+    vi.advanceTimersByTime(150);
+    act(() => { hook.result.current.handleTouchMove(two(...to)); });
+    act(() => {
+      hook.result.current.handleTouchEnd({ touches: [t(to[1], 250)], changedTouches: [t(to[0], 250)] } as unknown as TouchEventLike);
+    });
+    act(() => { hook.result.current.handleTouchEnd(end(to[1], 250)); });
+  }
+
+  it('regression: a quick pinch, in or out, never changes the photo', () => {
+    vi.useFakeTimers();
+    const { hook, onLeft, onRight } = setup();
+    quickPinch(hook, [480, 520], [380, 620]);
+    expect(hook.result.current.scale).toBeGreaterThan(1);
+    quickPinch(hook, [300, 700], [480, 520]);
+    expect(hook.result.current.scale).toBeLessThanOrEqual(1);
+    expect(onLeft).not.toHaveBeenCalled();
+    expect(onRight).not.toHaveBeenCalled();
+
+    // One finger still swipes afterwards.
+    swipe(hook, 700, 500, 150);
+    expect(onLeft).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it('regression: four rapid swipes all navigate, with no accidental zoom', () => {
     vi.useFakeTimers();
     const { hook, onLeft } = setup();

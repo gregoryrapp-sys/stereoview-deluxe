@@ -248,8 +248,11 @@ export function useStereoGestures(
           velocity > EDGE_FLICK_VELOCITY &&
           (deltaX < 0 ? pinnedForLeft : pinnedForRight);
 
-        // Dragging a control (the video's seek slider) is never a swipe.
-        if (!startedOnControlRef.current && ((isZoomedOut && isHorizontal && farEnough && fastOrFarEnough) || edgeFlick)) {
+        // Dragging a control (the video's seek slider) is never a swipe, and
+        // neither is a gesture that ever had two fingers: a quick pinch used
+        // to pass the flick test, measured from the first finger down to the
+        // last finger up, and changed the photo.
+        if (!startedOnControlRef.current && !multiTouchRef.current && ((isZoomedOut && isHorizontal && farEnough && fastOrFarEnough) || edgeFlick)) {
           didSwipe = true;
           if (deltaX > 0) {
             onSwipeRight();
