@@ -397,7 +397,11 @@ export default function PublicProfile() {
             )}
             <QuickViewButton />
             {pageShareUrl && (
-              <ShareLinkButton url={pageShareUrl} what={selectedAlbum ? 'album' : selectedEvent ? 'event' : 'gallery'} />
+              <ShareLinkButton
+                url={pageShareUrl}
+                what={selectedAlbum ? 'album' : selectedEvent ? 'event' : 'gallery'}
+                title={selectedAlbum?.title ?? selectedEvent?.title ?? profileLabel}
+              />
             )}
             {/* Manage opens management at the level being viewed, so uploading
                 to the album on screen is one click, not a drill-down from the

@@ -381,7 +381,11 @@ export default function Gallery() {
           </div>
           <div className="flex flex-wrap gap-2">
             {pageShareUrl && (
-              <ShareLinkButton url={pageShareUrl} what={selectedAlbum ? 'album' : selectedEvent ? 'event' : 'gallery'} />
+              <ShareLinkButton
+                url={pageShareUrl}
+                what={selectedAlbum ? 'album' : selectedEvent ? 'event' : 'gallery'}
+                title={selectedAlbum?.title ?? selectedEvent?.title ?? profile?.display_name ?? profile?.slug ?? 'Gallery'}
+              />
             )}
             <Button asChild variant="secondary" size="icon" title="Manage Current View">
               <Link to={manageLink}>
