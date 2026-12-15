@@ -1,4 +1,4 @@
-import { Cloud, Loader2 } from 'lucide-react';
+import { Cloud, Loader2, RefreshCw } from 'lucide-react';
 import type { ListingStatus } from '@/hooks/useDropboxListing';
 import { photoCountLabel } from '@/lib/photoCount';
 import { cn } from '@/lib/utils';
@@ -14,6 +14,8 @@ export function PhotoCount({
   previewsSettled,
   videos,
   dropboxLive,
+  onRefresh,
+  refreshing = false,
   className,
 }: {
   total: number;
@@ -21,6 +23,9 @@ export function PhotoCount({
   status?: ListingStatus;
   previewsSettled?: number;
   dropboxLive?: boolean;
+  /** Live albums: look in the Dropbox folder again now. */
+  onRefresh?: () => void;
+  refreshing?: boolean;
   className?: string;
 }) {
   const { count, progress } = photoCountLabel({ total, status, previewsSettled, videos });
@@ -40,6 +45,18 @@ export function PhotoCount({
           <span aria-hidden>·</span>
           <Cloud className="h-3 w-3" /> Dropbox Live
         </span>
+      )}
+      {dropboxLive && onRefresh && status !== 'loading' && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={refreshing}
+          title="Check the Dropbox folder for new photos now. An open page also checks every minute."
+          className="ml-1 inline-flex items-center gap-1.5 rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 disabled:opacity-60"
+        >
+          <RefreshCw className={cn('h-3 w-3', refreshing && 'animate-spin')} aria-hidden />
+          Refresh
+        </button>
       )}
     </p>
   );

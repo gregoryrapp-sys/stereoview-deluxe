@@ -7,6 +7,7 @@ import { dropboxCoverBlob } from '@/lib/dropboxVideoPoster';
 import ViewingTips from '@/components/ViewingTips';
 import { singleAlbumOf } from '@/lib/singleAlbum';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
+import { reportDropboxRefresh } from '@/lib/dropboxRefresh';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,8 @@ import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
 import { QuickViewButton } from '@/components/QuickView';
 import { albumAlignment } from '@/lib/stereoAlign/types';
+
+const DROPBOX_LIST_ERROR = 'Could not load photos for this Dropbox album.';
 
 export default function PublicProfile() {
   const { isAuthenticated } = useAuth();
@@ -215,10 +218,15 @@ export default function PublicProfile() {
 
   // One listing per live Dropbox album; 'loading' from the first render on.
   const isLiveDropbox = isLiveDropboxAlbum(selectedAlbum);
-  const { files: dropboxFiles, status: dropboxStatus } = useDropboxListing(
+  const { files: dropboxFiles, status: dropboxStatus, refresh: refreshDropbox, refreshing: isRefreshingDropbox } = useDropboxListing(
     isLiveDropbox ? selectedAlbum?.dropbox_folder_url : null,
-    () => setError('Could not load photos for this Dropbox album.'),
+    () => setError(DROPBOX_LIST_ERROR),
+    { paused: selectedPhotoIndex !== null },
   );
+  // The folder is tried again while the page is open; once it lists, the message goes.
+  useEffect(() => {
+    if (dropboxStatus === 'ready') setError((current) => (current === DROPBOX_LIST_ERROR ? '' : current));
+  }, [dropboxStatus]);
   const isDropboxLoading = dropboxStatus === 'loading';
 
   // Grid tiles are cached thumbnails from the proxy; the viewer fetches the
@@ -603,6 +611,8 @@ export default function PublicProfile() {
                   status={isLiveDropbox ? dropboxStatus : undefined}
                   previewsSettled={isLiveDropbox ? dropboxThumbsSettled : undefined}
                   dropboxLive={isLiveDropbox}
+                  onRefresh={() => void refreshDropbox().then(reportDropboxRefresh)}
+                  refreshing={isRefreshingDropbox}
                 />
                 <CollectionDescription text={skippedEventDescription} className="mt-2" />
                 <CollectionDescription text={selectedAlbum.description} className="mt-2" />
