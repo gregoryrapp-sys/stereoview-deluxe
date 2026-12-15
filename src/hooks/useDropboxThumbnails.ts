@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type DropboxFile, fetchDropboxThumbnailBlob, mapWithConcurrency } from '@/services/galleryService';
 import { dropboxVideoPoster } from '@/lib/dropboxVideoPoster';
 import { isVideoPath } from '@/lib/media';
@@ -15,7 +15,8 @@ const THUMBNAIL_CONCURRENCY = 6;
  * The thumbnails come from the proxy's Storage cache after their first view,
  * so a grid costs one small request per tile instead of a multi-megabyte
  * original. The viewer still fetches the original of the photo being viewed.
- * Everything is revoked when the folder changes or the component unmounts.
+ * A thumbnail is revoked when its file leaves the folder, and all of them
+ * when the folder changes or the component unmounts.
  *
  * `failed` holds the files whose thumbnail could not be fetched, so a grid can
  * stop showing them as still loading; `settled` counts both, for progress.
@@ -38,17 +39,39 @@ export function useDropboxThumbnails(
 ): DropboxThumbnails {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, true>>({});
+  /** Thumbnails on hand, by file id, with the version of the file they show. */
+  const heldRef = useRef(new Map<string, { version: string; url: string }>());
   const filesKey = files.map((file) => `${file.id}:${file.client_modified ?? ''}`).join('|');
 
+  // Another folder (or leaving the page): nothing carries over.
   useEffect(() => {
-    setUrls({});
+    const held = heldRef.current;
+    return () => {
+      held.forEach(({ url }) => URL.revokeObjectURL(url));
+      held.clear();
+      setUrls({});
+      setFailed({});
+    };
+  }, [folderUrl]);
+
+  // A live folder is listed again while it is open, so only what changed is
+  // fetched: tiles already on screen keep their picture.
+  useEffect(() => {
+    const held = heldRef.current;
+    const version = (file: DropboxFile) => file.client_modified ?? '';
+    const wanted = new Map(files.map((file) => [file.id, version(file)]));
+    for (const [id, entry] of held) {
+      if (wanted.get(id) === entry.version) continue;
+      URL.revokeObjectURL(entry.url);
+      held.delete(id);
+    }
+    const publish = () => setUrls(Object.fromEntries([...held].map(([id, entry]) => [id, entry.url])));
+    publish();
     setFailed({});
-    if (!folderUrl || files.length === 0) return;
+    if (!folderUrl) return;
 
     let cancelled = false;
-    const created: string[] = [];
-
-    void mapWithConcurrency(files, THUMBNAIL_CONCURRENCY, async (file) => {
+    void mapWithConcurrency(files.filter((file) => !held.has(file.id)), THUMBNAIL_CONCURRENCY, async (file) => {
       if (cancelled) return;
       let blob: Blob;
       try {
@@ -60,18 +83,13 @@ export function useDropboxThumbnails(
         if (!cancelled) setFailed((current) => ({ ...current, [file.id]: true }));
         throw error;
       }
-      const url = URL.createObjectURL(blob);
-      if (cancelled) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      created.push(url);
-      setUrls((current) => ({ ...current, [file.id]: url }));
+      if (cancelled) return;
+      held.set(file.id, { version: version(file), url: URL.createObjectURL(blob) });
+      publish();
     });
 
     return () => {
       cancelled = true;
-      created.forEach((url) => URL.revokeObjectURL(url));
     };
     // `files` is represented by filesKey so a re-created array with the same
     // contents does not refetch every thumbnail.

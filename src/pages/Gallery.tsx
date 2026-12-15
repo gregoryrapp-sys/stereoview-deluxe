@@ -28,6 +28,7 @@ import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
+import { reportDropboxRefresh } from '@/lib/dropboxRefresh';
 import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
 import { QuickViewButton } from '@/components/QuickView';
@@ -113,10 +114,11 @@ export default function Gallery() {
   const isDropboxAlbum = isLiveDropboxAlbum(selectedAlbum);
 
   // Live Dropbox albums only: an imported one has rows like an upload album.
-  const { files: dropboxPhotos, status: dropboxStatus } = useDropboxListing(
+  const { files: dropboxPhotos, status: dropboxStatus, refresh: refreshDropbox, refreshing: isRefreshingDropbox } = useDropboxListing(
     isDropboxAlbum ? selectedAlbum?.dropbox_folder_url : null,
     (error) =>
       toast({ title: 'Could not load Dropbox photos', description: error.message, variant: 'destructive' }),
+    { paused: selectedPhotoIndex !== null },
   );
   const isDropboxLoading = dropboxStatus === 'loading';
 
@@ -368,6 +370,8 @@ export default function Gallery() {
                 status={isDropboxAlbum ? dropboxStatus : undefined}
                 previewsSettled={isDropboxAlbum ? dropboxThumbsSettled : undefined}
                 dropboxLive={isDropboxAlbum}
+                onRefresh={() => void refreshDropbox().then(reportDropboxRefresh)}
+                refreshing={isRefreshingDropbox}
               />
             ) : (
               <p className="text-sm text-muted-foreground">{gallerySubtitle}</p>

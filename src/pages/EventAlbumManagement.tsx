@@ -91,6 +91,7 @@ import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
+import { reportDropboxRefresh } from '@/lib/dropboxRefresh';
 import { albumAlignment } from '@/lib/stereoAlign/types';
 
 function CoverPreview({
@@ -483,7 +484,7 @@ export default function EventAlbumManagement() {
     setAlbumSourceType('dropbox');
     if (selectedAlbum) setDropboxModeChoice({ albumId: selectedAlbum.id, mode: value === 'dropbox-import' ? 'import' : 'live' });
   };
-  const { files: dropboxPhotos, status: dropboxStatus } = useDropboxListing(
+  const { files: dropboxPhotos, status: dropboxStatus, refresh: refreshDropbox, refreshing: isRefreshingDropbox } = useDropboxListing(
     isDropboxAlbum ? selectedAlbum?.dropbox_folder_url : null,
     (error) =>
       toast({ title: 'Could not load Dropbox photos', description: error.message, variant: 'destructive' }),
@@ -1649,6 +1650,8 @@ export default function EventAlbumManagement() {
                   status={isDropboxAlbum ? dropboxStatus : undefined}
                   previewsSettled={isDropboxAlbum ? dropboxThumbsSettled : undefined}
                   dropboxLive={isDropboxAlbum}
+                  onRefresh={() => void refreshDropbox().then(reportDropboxRefresh)}
+                  refreshing={isRefreshingDropbox}
                 />
               </div>
               {albumPhotos.length > 0 && (selectedAlbum.source_type === 'upload' || selectedAlbum.import_state === 'imported') && (
