@@ -637,16 +637,22 @@ export async function fetchGalleryData(ownerId?: string): Promise<GalleryData> {
 
   // Soft-deleted rows (a Dropbox sync found the file gone) stay out of every
   // gallery; their storage objects remain for Restore.
-  const { data: photoRows, error: photosError } = await supabase
-    .from('photos')
-    .select('*')
-    .in('album_id', albumIds)
-    .is('deleted_at', null)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: true });
-
-  if (photosError) {
-    throw photosError;
+  // Paged: PostgREST stops at 1000 rows without saying so, and the newest
+  // albums would then look empty and lose their covers.
+  const photoRows: PhotoRecord[] = [];
+  for (let from = 0; ; from += PHOTO_PAGE_SIZE) {
+    const { data: page, error: photosError } = await supabase
+      .from('photos')
+      .select('*')
+      .in('album_id', albumIds)
+      .is('deleted_at', null)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PHOTO_PAGE_SIZE - 1);
+    if (photosError) throw photosError;
+    photoRows.push(...((page ?? []) as PhotoRecord[]));
+    if (!page || page.length < PHOTO_PAGE_SIZE) break;
   }
 
   const photos = await mapPhotoRowsToGalleryPhotos(photoRows, albums);

@@ -3,7 +3,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Cloud, FolderOpen, Images, Lock, Settings, User } from 'lucide-react';
 import StereoThumbnail from '@/components/StereoThumbnail';
 import CollectionDescription from '@/components/CollectionDescription';
-import { dropboxCoverBlob } from '@/lib/dropboxVideoPoster';
+import { eventCoverSources, loadDropboxCovers, type DropboxCoverJob } from '@/lib/dropboxCovers';
 import ViewingTips from '@/components/ViewingTips';
 import { singleAlbumOf } from '@/lib/singleAlbum';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAuth } from '@/contexts/AuthContext';
 import PinGate from '@/components/PinGate';
 import { fetchGallery, type LockedInfo } from '@/lib/accessGrant';
-import { fetchDropboxFolderCover, GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
+import { GalleryPhoto, SharedGalleryData, getFileExtension } from '@/services/galleryService';
 import { useDropboxThumbnails } from '@/hooks/useDropboxThumbnails';
 import { isVideoPath, isVideoPhoto } from '@/lib/media';
 import ThumbnailGrid from '@/components/ThumbnailGrid';
@@ -117,92 +117,51 @@ export default function PublicProfile() {
   useEffect(() => {
     if (!data) return;
 
-    const fetchCovers = async () => {
-      // imageName null: no cover chosen, so the folder's first photo stands in.
-      const coversToFetch: { id: string; folderUrl: string; imageName: string | null }[] = [];
-
-      // Event covers
-      data.events.forEach(event => {
-        const e = event as any;
-        if (e.dropbox_cover_album_id && e.dropbox_cover_image_name) {
-          const album = data.albums.find(a => a.id === e.dropbox_cover_album_id);
+    const jobs: DropboxCoverJob[] = [];
+    if (!eventSlug) {
+      // Photographer page: one cover per event. Without a chosen one or any
+      // stored photo, a Live Dropbox album of the event lends its own.
+      const eventsWithPhotos = new Set(data.photos.map((photo) => photo.eventId));
+      for (const event of data.events) {
+        if (event.dropbox_cover_album_id && event.dropbox_cover_image_name) {
+          const album = data.albums.find((a) => a.id === event.dropbox_cover_album_id);
           if (album?.dropbox_folder_url) {
-            coversToFetch.push({
-              id: `event:${e.id}`,
-              folderUrl: album.dropbox_folder_url,
-              imageName: e.dropbox_cover_image_name,
-            });
+            jobs.push({ key: `event:${event.id}`, sources: [{ folderUrl: album.dropbox_folder_url, fileName: event.dropbox_cover_image_name }] });
           }
+        } else if (!eventsWithPhotos.has(event.id)) {
+          const sources = eventCoverSources(event.id, data.albums);
+          if (sources.length > 0) jobs.push({ key: `event:${event.id}`, sources });
         }
-      });
-
-      // Album covers
-      data.albums.forEach(album => {
-        const a = album as any;
-        if (isLiveDropboxAlbum(a) && a.dropbox_cover_image_name && a.dropbox_folder_url) {
-          coversToFetch.push({
-            id: `album:${a.id}`,
-            folderUrl: a.dropbox_folder_url,
-            imageName: a.dropbox_cover_image_name,
-          });
-        }
-      });
-
-      // Album tiles are shown only on an event page; the stand-ins cost a
-      // listing each, so only for that event's albums.
-      const openEvent = !albumSlug ? data.events.find((event) => event.slug === eventSlug) : undefined;
-      if (openEvent) {
-        data.albums.forEach((album) => {
-          if (album.event_id === openEvent.id && isLiveDropboxAlbum(album) && !album.dropbox_cover_image_name && album.dropbox_folder_url) {
-            coversToFetch.push({ id: albumDefaultCoverKey(album.id), folderUrl: album.dropbox_folder_url, imageName: null });
-          }
+      }
+    } else if (!albumSlug) {
+      // Event page: one cover per album, chosen or the folder's first photo.
+      const openEvent = data.events.find((event) => event.slug === eventSlug);
+      for (const album of data.albums) {
+        if (album.event_id !== openEvent?.id || !isLiveDropboxAlbum(album) || !album.dropbox_folder_url) continue;
+        jobs.push({
+          key: album.dropbox_cover_image_name ? `album:${album.id}` : albumDefaultCoverKey(album.id),
+          sources: [{ folderUrl: album.dropbox_folder_url, fileName: album.dropbox_cover_image_name }],
         });
       }
-
-      if (coversToFetch.length === 0) return;
-
-      const objectUrls: string[] = [];
-      const results = await Promise.allSettled(
-        coversToFetch.map(async (item) => {
-          const first = item.imageName ? null : await fetchDropboxFolderCover(item.folderUrl, { includeVideos: true });
-          const name = item.imageName ?? first?.name;
-          if (!name) return { id: item.id, src: '', name: '' };
-          const blob = await dropboxCoverBlob({ folderUrl: item.folderUrl, fileName: name, modified: first?.client_modified });
-          const src = URL.createObjectURL(blob);
-          objectUrls.push(src);
-          return { id: item.id, src, name };
-        })
-      );
-
-      const newCoverUrls: Record<string, { src: string; name: string }> = {};
-      results.forEach((result) => {
-        if (result.status === 'fulfilled' && result.value.src) {
-          newCoverUrls[result.value.id] = { src: result.value.src, name: result.value.name };
-        }
-      });
-
-      if (!cancelled && Object.keys(newCoverUrls).length > 0) {
-        setDropboxCoverUrls((prev) => ({ ...prev, ...newCoverUrls }));
-      }
-
-      return objectUrls;
-    };
+    }
+    if (jobs.length === 0) return;
 
     let cancelled = false;
-    let objectUrls: string[] = [];
-
-    fetchCovers().then((urls) => {
-      if (!urls) return;
-      if (cancelled) {
-        urls.forEach((url) => URL.revokeObjectURL(url));
-      } else {
-        objectUrls = urls;
-      }
-    });
+    const objectUrls: string[] = [];
+    void loadDropboxCovers(
+      jobs,
+      (key, { blob, name }) => {
+        const src = URL.createObjectURL(blob);
+        objectUrls.push(src);
+        setDropboxCoverUrls((prev) => ({ ...prev, [key]: { src, name } }));
+      },
+      { isCancelled: () => cancelled },
+    );
 
     return () => {
       cancelled = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      setDropboxCoverUrls({});
     };
   }, [data, eventSlug, albumSlug]);
 
@@ -511,13 +470,12 @@ export default function PublicProfile() {
               let cover: GalleryPhoto | null = null;
               const e = event as any;
 
-              if (e.dropbox_cover_album_id && e.dropbox_cover_image_name) {
-                const coverInfo = dropboxCoverUrls[`event:${e.id}`];
-                if (coverInfo) {
-                  cover = { id: `event-cover-${e.id}`, src: coverInfo.src, alt: coverInfo.name };
-                }
-              } else {
+              if (!(e.dropbox_cover_album_id && e.dropbox_cover_image_name)) {
                 cover = getCoverPhoto(eventPhotos, event.cover_photo_id);
+              }
+              const coverInfo = dropboxCoverUrls[`event:${e.id}`];
+              if (!cover && coverInfo) {
+                cover = { id: `event-cover-${e.id}`, src: coverInfo.src, alt: coverInfo.name };
               }
 
               return (
