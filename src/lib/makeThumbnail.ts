@@ -1,3 +1,4 @@
+import { isFlatFrame } from '@/lib/flatVideo';
 import { THUMB_MAX_WIDTH, type ThumbExtension } from '@/lib/photoPaths';
 
 /**
@@ -174,8 +175,12 @@ export function pickPosterMoment(tries: { at: number; brightness: number | null 
  * eyes), from a frame about a second in. `source` is the picked File (before
  * upload) or a signed URL (background preparation); a URL is read with CORS,
  * and only the bytes up to that frame are fetched, not the whole video.
+ * With `detectFlat`, a 2D video's frame is drawn twice, once per eye.
  */
-export async function makeSbsVideoThumbnail(source: Blob | string): Promise<SbsThumbnail> {
+export async function makeSbsVideoThumbnail(
+  source: Blob | string,
+  { detectFlat = false }: { detectFlat?: boolean } = {},
+): Promise<SbsThumbnail> {
   const objectUrl = typeof source === 'string' ? null : URL.createObjectURL(source);
   const video = document.createElement('video');
   video.muted = true;
@@ -209,7 +214,18 @@ export async function makeSbsVideoThumbnail(source: Blob | string): Promise<SbsT
       if (brightness === null || brightness >= POSTER_MIN_BRIGHTNESS) break;
     }
     await seekTo(pickPosterMoment(tries));
-    return await encodeThumbnail(video, video.videoWidth, video.videoHeight);
+    const { videoWidth, videoHeight } = video;
+    if (detectFlat && isFlatFrame(video, videoWidth, videoHeight)) {
+      const pair = document.createElement('canvas');
+      pair.width = videoWidth * 2;
+      pair.height = videoHeight;
+      const ctx = pair.getContext('2d');
+      if (!ctx) throw new Error('Could not create a canvas context');
+      ctx.drawImage(video, 0, 0);
+      ctx.drawImage(video, videoWidth, 0);
+      return await encodeThumbnail(pair, pair.width, pair.height);
+    }
+    return await encodeThumbnail(video, videoWidth, videoHeight);
   } finally {
     video.removeAttribute('src');
     video.load();
