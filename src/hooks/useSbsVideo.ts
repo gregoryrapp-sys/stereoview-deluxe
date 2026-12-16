@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isFlatFrame } from '@/lib/flatVideo';
 
 /**
  * Plays a side-by-side video into one canvas per eye.
@@ -20,6 +21,8 @@ interface Options {
   src: string | null;
   /** The pair is stored right-eye first (album setting): draw the halves the other way round. */
   swapped: boolean;
+  /** QuickView: the file may be an ordinary 2D video; then both eyes show the whole picture. */
+  detectFlat?: boolean;
 }
 
 export interface SbsVideo {
@@ -34,6 +37,8 @@ export interface SbsVideo {
   currentTime: number;
   duration: number;
   error: string | null;
+  /** Found to be 2D (see `detectFlat`). */
+  flat: boolean;
   togglePlay: () => void;
   seek: (seconds: number) => void;
 }
@@ -41,17 +46,25 @@ export interface SbsVideo {
 const UNSUPPORTED_MESSAGE =
   "This browser can't play this video (HEVC / H.265). Open it in Safari, or in Chrome or Edge on a recent computer.";
 
+/** Frames looked at before a dark opening is taken to be side by side. */
+const MAX_FLAT_CHECKS = 300;
+
 type FrameVideo = HTMLVideoElement & {
   requestVideoFrameCallback?: (callback: () => void) => number;
   cancelVideoFrameCallback?: (handle: number) => void;
 };
 
-export function useSbsVideo({ src, swapped }: Options): SbsVideo {
+export function useSbsVideo({ src, swapped, detectFlat = false }: Options): SbsVideo {
   const videoEl = useRef<FrameVideo | null>(null);
   const leftCanvas = useRef<HTMLCanvasElement | null>(null);
   const rightCanvas = useRef<HTMLCanvasElement | null>(null);
   const swappedRef = useRef(swapped);
   swappedRef.current = swapped;
+
+  // null until a frame has settled it.
+  const flatRef = useRef<boolean | null>(null);
+  const flatChecks = useRef(0);
+  const [flat, setFlat] = useState(false);
 
   const [eyeSize, setEyeSize] = useState<EyeSize | null>(null);
   const [ready, setReady] = useState(false);
@@ -65,11 +78,20 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
   const draw = useCallback(() => {
     const video = videoEl.current;
     if (!video || video.readyState < 2) return;
-    const eyeWidth = Math.floor(video.videoWidth / 2);
     const height = video.videoHeight;
+    if (detectFlat && flatRef.current === null && flatChecks.current < MAX_FLAT_CHECKS) {
+      flatChecks.current += 1;
+      flatRef.current = isFlatFrame(video, video.videoWidth, height);
+      if (flatRef.current) {
+        setFlat(true);
+        setEyeSize({ width: video.videoWidth, height });
+      }
+    }
+    const isFlat = flatRef.current === true;
+    const eyeWidth = isFlat ? video.videoWidth : Math.floor(video.videoWidth / 2);
     if (eyeWidth <= 0 || height <= 0) return;
-    const leftX = swappedRef.current ? eyeWidth : 0;
-    const rightX = swappedRef.current ? 0 : eyeWidth;
+    const leftX = !isFlat && swappedRef.current ? eyeWidth : 0;
+    const rightX = isFlat || swappedRef.current ? 0 : eyeWidth;
     for (const [canvas, sx] of [[leftCanvas.current, leftX], [rightCanvas.current, rightX]] as const) {
       if (!canvas) continue;
       if (canvas.width !== eyeWidth || canvas.height !== height) {
@@ -79,7 +101,7 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
       canvas.getContext('2d')?.drawImage(video, sx, 0, eyeWidth, height, 0, 0, eyeWidth, height);
     }
     setReady(true);
-  }, []);
+  }, [detectFlat]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;
@@ -108,6 +130,9 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
   // A new video starts from scratch: no frame, no error, sound on.
   useEffect(() => {
     if (videoEl.current) videoEl.current.muted = false;
+    flatRef.current = null;
+    flatChecks.current = 0;
+    setFlat(false);
     setEyeSize(null);
     setReady(false);
     setPlaying(false);
@@ -150,7 +175,7 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
         setError(UNSUPPORTED_MESSAGE);
         return;
       }
-      setEyeSize({ width: Math.floor(video.videoWidth / 2), height: video.videoHeight });
+      setEyeSize({ width: flatRef.current ? video.videoWidth : Math.floor(video.videoWidth / 2), height: video.videoHeight });
       setDuration(Number.isFinite(video.duration) ? video.duration : 0);
     };
     const onPlay = () => {
@@ -257,6 +282,7 @@ export function useSbsVideo({ src, swapped }: Options): SbsVideo {
     currentTime,
     duration,
     error,
+    flat,
     togglePlay,
     seek,
   };

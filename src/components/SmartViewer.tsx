@@ -255,7 +255,7 @@ export default function SmartViewer({
   const imageLoading = splitLoading && !sourceRects;
   const imageError = sourceRects ? null : splitError;
   const videoSource = useVideoSource(galleryPhoto, isVideo);
-  const video = useSbsVideo({ src: videoSource.src, swapped: storedAlignment.swapped });
+  const video = useSbsVideo({ src: videoSource.src, swapped: storedAlignment.swapped, detectFlat: local });
   const { togglePlay: toggleVideoPlay } = video;
 
   // The viewer's own spacing between the eyes, kept on this device.
@@ -655,6 +655,7 @@ export default function SmartViewer({
         className="min-w-0 flex-1 accent-white"
       />
       <span className="shrink-0 text-xs tabular-nums text-white/80 drop-shadow">
+        {video.flat && '2D · '}
         {formatDuration(video.currentTime)} / {formatDuration(video.duration)}
       </span>
     </>

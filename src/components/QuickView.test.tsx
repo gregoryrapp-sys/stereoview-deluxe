@@ -30,6 +30,7 @@ vi.mock('@/components/SmartViewer', () => ({
   ),
 }));
 
+import { makeSbsVideoThumbnail } from '@/lib/makeThumbnail';
 import QuickViewProvider, { QuickViewButton } from './QuickView';
 
 const file = (name: string, lastModified = 1) => new File([name], name, { type: 'image/jpeg', lastModified });
@@ -121,5 +122,30 @@ describe('QuickView', () => {
     choose(file('c.jpg'));
     fireEvent.click(await screen.findByText('Save to temporary album'));
     expect(await screen.findByRole('button', { name: /Upload 1 file/ })).toBeInTheDocument();
+  });
+
+  it('never offers videos for the temporary album', async () => {
+    auth.user = { id: 'u1' };
+    setup();
+    const video = new File(['v'], 'clip.mp4', { type: 'video/mp4', lastModified: 2 });
+    const second = new File(['w'], 'clip2.mp4', { type: 'video/mp4', lastModified: 3 });
+    choose(video, second);
+    await waitFor(() => expect(within(grid()).getByText('clip.mp4')).toBeInTheDocument());
+    expect(within(grid()).queryByRole('button', { name: /temporary album/ })).toBeNull();
+
+    choose(file('a.jpg'));
+    fireEvent.click(await within(grid()).findByRole('button', { name: 'Save photos to temporary album' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Upload 1/ }));
+    await waitFor(() => expect(uploadSbsPhoto).toHaveBeenCalledTimes(1));
+    expect(uploadSbsPhoto.mock.calls[0][0].file.name).toBe('a.jpg');
+  });
+
+  it('makes no previews while a video is open', async () => {
+    setup();
+    choose(new File(['v'], 'clip.mp4', { type: 'video/mp4', lastModified: 2 }));
+    await screen.findByTestId('viewer');
+    expect(makeSbsVideoThumbnail).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('close viewer'));
+    await waitFor(() => expect(makeSbsVideoThumbnail).toHaveBeenCalledTimes(1));
   });
 });

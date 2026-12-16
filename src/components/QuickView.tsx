@@ -119,7 +119,12 @@ function releaseItems(items: LocalItem[]) {
 /** Which files work from where. Phones hide spatial photos from web pages. */
 function FileNotes() {
   if (deviceKind() === 'desktop') {
-    return <p>Side-by-side photos (JPG, PNG, WebP), spatial photos (HEIC) and side-by-side videos (MP4, MOV).</p>;
+    return (
+      <>
+        <p>Side-by-side photos (JPG, PNG, WebP), spatial photos (HEIC) and side-by-side videos (MP4, MOV).</p>
+        <p className="mt-1">Spatial videos play in 2D. To see one in 3D, convert it to side-by-side first.</p>
+      </>
+    );
   }
   return (
     <ul className="space-y-1">
@@ -127,6 +132,8 @@ function FileNotes() {
       <li><span className="font-medium text-foreground">Choose Files:</span> side-by-side photos and videos, and spatial photos (HEIC)</li>
       <li><span className="font-medium text-foreground">Google Drive:</span> side-by-side photos and videos, through Choose Files</li>
       <li>On iPhone, a spatial photo must first be saved from Photos with Share, then Save to Files.</li>
+      <li>Long videos take a while to open: the phone copies the file first.</li>
+      <li>Spatial videos play in 2D. To see one in 3D, convert it to side-by-side first.</li>
     </ul>
   );
 }
@@ -184,13 +191,15 @@ export default function QuickViewProvider({ children }: { children: ReactNode })
   }, [user?.id]);
 
   // Previews one at a time: each decodes a full original, which a phone
-  // cannot do for a whole set at once.
+  // cannot do for a whole set at once. None while a video is open: a second
+  // decoder beside it slows its start.
+  const videoOpen = isViewing && isVideoFile(itemById.get(sorted[index].id)!.file);
   const nextWithoutThumb = items.find((item) => !item.thumbSrc && !item.thumbFailed)?.id;
   useEffect(() => {
-    if (!nextWithoutThumb) return;
+    if (!nextWithoutThumb || videoOpen) return;
     const item = itemsRef.current.find((candidate) => candidate.id === nextWithoutThumb);
     if (!item) return;
-    void (isVideoFile(item.file) ? makeSbsVideoThumbnail(item.file) : makeSbsThumbnail(item.file)).then(
+    void (isVideoFile(item.file) ? makeSbsVideoThumbnail(item.file, { detectFlat: true }) : makeSbsThumbnail(item.file)).then(
       (thumb) => {
         // Cleared while it was being made.
         if (!itemsRef.current.some((candidate) => candidate.id === item.id)) return;
@@ -202,7 +211,7 @@ export default function QuickViewProvider({ children }: { children: ReactNode })
         setItems((current) => current.map((c) => (c.id === item.id ? { ...c, thumbFailed: true } : c)));
       },
     );
-  }, [nextWithoutThumb]);
+  }, [nextWithoutThumb, videoOpen]);
 
   // The page behind must not scroll, and Escape closes the grid.
   const gridActive = isOpen && !isViewing && !saveOpen;
@@ -303,8 +312,12 @@ export default function QuickViewProvider({ children }: { children: ReactNode })
     });
   };
 
+  // Photos only: videos are far too large to keep in a temporary album.
+  const savable = items.filter((item) => !isVideoFile(item.file));
   // In the order on screen, so a name prefix numbers them the same way.
-  const unsaved = sorted.map((photo) => itemById.get(photo.id)).filter((item): item is LocalItem => !!item && !item.saved);
+  const unsaved = sorted
+    .map((photo) => itemById.get(photo.id))
+    .filter((item): item is LocalItem => !!item && !item.saved && !isVideoFile(item.file));
   const api = useMemo(() => ({ open, preparing }), [open, preparing]);
 
   return (
@@ -346,10 +359,10 @@ export default function QuickViewProvider({ children }: { children: ReactNode })
                 {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
                 {preparing ? 'Opening...' : items.length > 0 ? 'Add files' : 'Choose files'}
               </Button>
-              {user && items.length > 0 && (
+              {user && savable.length > 0 && (
                 <Button variant="secondary" className="gap-2" onClick={() => setSaveOpen(true)} disabled={preparing || unsaved.length === 0}>
                   {unsaved.length === 0 ? <Check className="h-4 w-4" /> : <FolderPlus className="h-4 w-4" />}
-                  {unsaved.length === 0 ? 'Saved' : 'Save to temporary album'}
+                  {unsaved.length === 0 ? 'Saved' : savable.length < items.length ? 'Save photos to temporary album' : 'Save to temporary album'}
                 </Button>
               )}
               {items.length > 0 && (
