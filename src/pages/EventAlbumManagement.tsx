@@ -637,14 +637,19 @@ export default function EventAlbumManagement() {
     }
   };
 
-  const moveDestinationAlbums = useMemo(() => {
-    if (!moveDestinationEventId) return [];
-    return byTitle(
-      galleryData.albums.filter(
-        (a) => a.event_id === moveDestinationEventId && a.id !== selectedAlbum?.id && a.source_type === 'upload',
-      ),
-    );
-  }, [moveDestinationEventId, galleryData.albums, selectedAlbum]);
+  // Where photos can be copied or moved: every other album that takes uploads.
+  const destinationAlbums = useMemo(
+    () => galleryData.albums.filter((a) => a.id !== selectedAlbum?.id && a.source_type === 'upload'),
+    [galleryData.albums, selectedAlbum?.id],
+  );
+  const moveDestinationEvents = useMemo(() => {
+    const eventIds = new Set(destinationAlbums.map((a) => a.event_id));
+    return byTitle(galleryData.events.filter((event) => eventIds.has(event.id)));
+  }, [destinationAlbums, galleryData.events]);
+  const moveDestinationAlbums = useMemo(
+    () => byTitle(destinationAlbums.filter((a) => a.event_id === moveDestinationEventId)),
+    [destinationAlbums, moveDestinationEventId],
+  );
 
   const openPlacementDialog = (mode: 'move' | 'copy') => {
     setPlacementMode(mode);
@@ -652,12 +657,13 @@ export default function EventAlbumManagement() {
     // go to the same album. Skipped when that album is gone, is this album, or
     // is no longer an upload album.
     const last = readLastPlacement();
-    const lastAlbum = last && galleryData.albums.find((a) => a.id === last.albumId);
-    if (lastAlbum && lastAlbum.id !== selectedAlbum?.id && lastAlbum.source_type === 'upload') {
+    const lastAlbum = last && destinationAlbums.find((a) => a.id === last.albumId);
+    if (lastAlbum) {
       setMoveDestinationEventId(lastAlbum.event_id);
       setMoveDestinationAlbumId(lastAlbum.id);
-    } else if (last && galleryData.events.some((e) => e.id === last.eventId)) {
-      setMoveDestinationEventId(last.eventId);
+    } else {
+      // Still the same event when it has another album to offer.
+      setMoveDestinationEventId(moveDestinationEvents.find((e) => e.id === last?.eventId)?.id ?? null);
       setMoveDestinationAlbumId(null);
     }
     setIsMovePhotosDialogOpen(true);
@@ -1863,7 +1869,7 @@ export default function EventAlbumManagement() {
               {placementMode === 'copy'
                 ? 'The photos will also appear in the album you choose. No file is copied, so no extra storage is used.'
                 : 'The photos leave this album and appear in the album you choose.'}{' '}
-              Only albums you upload to are listed (not Dropbox albums).
+              Only events and albums you upload to are listed (not Dropbox albums).
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -1871,6 +1877,7 @@ export default function EventAlbumManagement() {
               <Label htmlFor="dest-event">Destination Event</Label>
               <Select
                 value={moveDestinationEventId ?? ''}
+                disabled={moveDestinationEvents.length === 0}
                 onValueChange={(value) => {
                   setMoveDestinationEventId(value);
                   setMoveDestinationAlbumId(null);
@@ -1880,7 +1887,7 @@ export default function EventAlbumManagement() {
                   <SelectValue placeholder="Select an event" />
                 </SelectTrigger>
                 <SelectContent>
-                  {byTitle(galleryData.events).map((event) => (
+                  {moveDestinationEvents.map((event) => (
                     <SelectItem key={event.id} value={event.id}>
                       {event.title}
                     </SelectItem>
@@ -1906,8 +1913,8 @@ export default function EventAlbumManagement() {
                   ))}
                 </SelectContent>
               </Select>
-              {moveDestinationEventId && moveDestinationAlbums.length === 0 && (
-                <p className="text-xs text-muted-foreground">This event has no other 'upload' albums.</p>
+              {moveDestinationEvents.length === 0 && (
+                <p className="text-xs text-muted-foreground">There is no other upload album yet. Add one first.</p>
               )}
             </div>
           </div>
