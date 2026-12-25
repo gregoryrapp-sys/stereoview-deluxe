@@ -139,7 +139,7 @@ function FileNotes() {
 }
 
 export default function QuickViewProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -377,7 +377,12 @@ export default function QuickViewProvider({ children }: { children: ReactNode })
               <p className="text-sm text-muted-foreground">
                 Saved to {TEMPORARY_EVENT_TITLE} / {savedTo.title}.{' '}
                 <Link
-                  to={`/manage/events/${savedTo.eventId}/albums/${savedTo.albumId}`}
+                  // The album itself, as visitors see it; Manage is one click from there.
+                  to={
+                    profile?.slug
+                      ? `/${profile.slug}/${savedTo.eventSlug}/${savedTo.albumSlug}`
+                      : `/manage/events/${savedTo.eventId}/albums/${savedTo.albumId}`
+                  }
                   onClick={() => setIsOpen(false)}
                   className="text-foreground underline underline-offset-2"
                 >
