@@ -14,7 +14,7 @@ import CollectionDescription from '@/components/CollectionDescription';
 import ViewingTips from '@/components/ViewingTips';
 import { singleAlbumOf } from '@/lib/singleAlbum';
 import StereoThumbnail from '@/components/StereoThumbnail';
-import { AlertCircle, Cloud, FolderOpen, Images, LogOut, Settings, Shield, User } from 'lucide-react';
+import { AlertCircle, Cloud, FolderOpen, Images, Settings, Shield, User } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { AlbumRecord } from '@/types/database';
 import { Button } from '@/components/ui/button';
@@ -33,11 +33,12 @@ import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
 import { QuickViewButton } from '@/components/QuickView';
 import { albumAlignment } from '@/lib/stereoAlign/types';
+import { AccountButton } from '@/components/AccountButton';
 
 
 
 export default function Gallery() {
-  const { isAuthenticated, isAdmin, isLoading: isAuthLoading, logout, profile } = useAuth();
+  const { isAuthenticated, isAdmin, isLoading: isAuthLoading, profile } = useAuth();
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
   const [galleryData, setGalleryData] = useState<GalleryData>({ events: [], albums: [], photos: [] });
   const [selectedEventId, setSelectedEventId] = useState('');
@@ -317,14 +318,7 @@ export default function Gallery() {
             </Button>
           )}
           
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={logout}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <LogOut className="h-5 w-5" />
-          </Button>
+          <AccountButton />
         </div>
       </header>
 

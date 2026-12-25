@@ -29,6 +29,7 @@ import { usePhotoSort } from '@/hooks/usePhotoSort';
 import { useViewerFullscreen } from '@/hooks/useViewerFullscreen';
 import { QuickViewButton } from '@/components/QuickView';
 import { albumAlignment } from '@/lib/stereoAlign/types';
+import { AccountButton } from '@/components/AccountButton';
 
 const DROPBOX_LIST_ERROR = 'Could not load photos for this Dropbox album.';
 
@@ -381,18 +382,11 @@ export default function PublicProfile() {
                 </Link>
               </Button>
             )}
-            {isAuthenticated ? (
+            {isAuthenticated && (
               <Button asChild variant="secondary" className="gap-2">
                 <Link to="/gallery">
                   <Images className="h-4 w-4" />
                   My Gallery
-                </Link>
-              </Button>
-            ) : (
-              <Button asChild variant="secondary" className="gap-2">
-                <Link to="/login">
-                  <User className="h-4 w-4" />
-                  Login
                 </Link>
               </Button>
             )}
@@ -402,6 +396,7 @@ export default function PublicProfile() {
                 All Photographers
               </Link>
             </Button>
+            <AccountButton />
           </div>
         </div>
       </header>
