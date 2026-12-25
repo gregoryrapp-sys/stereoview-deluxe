@@ -19,7 +19,8 @@ export interface TemporaryAlbum {
 
 /**
  * Today's album in the TEMPORARY event, creating either when missing. Both
- * start Private like any new event or album, and are ordinary upload albums,
+ * start as any new event or album does (the event Private, the album Public
+ * inside it), and are ordinary upload albums,
  * so photos can be copied or moved out of them later.
  */
 export async function ensureTemporaryAlbum(ownerId: string, date = new Date()): Promise<TemporaryAlbum> {
