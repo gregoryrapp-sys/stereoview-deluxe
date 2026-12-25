@@ -15,6 +15,9 @@ export interface TemporaryAlbum {
   eventId: string;
   albumId: string;
   title: string;
+  /** For the album's own page, /<photographer>/<eventSlug>/<albumSlug>. */
+  eventSlug: string;
+  albumSlug: string;
 }
 
 /**
@@ -27,24 +30,27 @@ export async function ensureTemporaryAlbum(ownerId: string, date = new Date()): 
 
   const events = await supabase
     .from('events')
-    .select('id')
+    .select('id, slug')
     .eq('owner_id', ownerId)
     .eq('slug', TEMPORARY_EVENT_SLUG)
     .limit(1);
   if (events.error) throw events.error;
-  const eventId =
-    (events.data as { id: string }[])[0]?.id ??
-    (await createEvent({ ownerId, title: TEMPORARY_EVENT_TITLE, slug: TEMPORARY_EVENT_SLUG })).id;
+  const event =
+    (events.data as { id: string; slug: string }[])[0] ??
+    (await createEvent({ ownerId, title: TEMPORARY_EVENT_TITLE, slug: TEMPORARY_EVENT_SLUG }));
+  const eventId = event.id;
 
   const albums = await supabase
     .from('albums')
-    .select('id')
+    .select('id, slug')
     .eq('event_id', eventId)
     .eq('title', title)
     .eq('source_type', 'upload')
     .limit(1);
   if (albums.error) throw albums.error;
-  const albumId = (albums.data as { id: string }[])[0]?.id ?? (await createAlbum({ eventId, title, slug: title })).id;
+  const album =
+    (albums.data as { id: string; slug: string }[])[0] ?? (await createAlbum({ eventId, title, slug: title }));
 
-  return { eventId, albumId, title };
+  // A slug taken by another album gets a suffix, so return the real ones.
+  return { eventId, albumId: album.id, title, eventSlug: event.slug, albumSlug: album.slug };
 }
