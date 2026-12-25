@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Check,
   AlertCircle,
+  Copy,
+  FolderInput,
   ArrowLeft,
   FolderOpen,
   ImagePlus,
@@ -36,6 +38,9 @@ import {
   fetchGalleryData,
   copyPhotos,
   movePhotos,
+  copyAlbum,
+  moveAlbum,
+  albumPlacementAllowed,
   GalleryData,
   GalleryPhoto,
   makeSlug,
@@ -128,6 +133,7 @@ export default function EventAlbumManagement() {
   const { isAuthenticated, isAdmin, isLoading: isAuthLoading, profile, user, refreshProfile } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [galleryData, setGalleryData] = useState<GalleryData>({ events: [], albums: [], photos: [] });
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -137,6 +143,9 @@ export default function EventAlbumManagement() {
   const [coverPicker, setCoverPicker] = useState<'profile' | EventRecord | AlbumRecord | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<EventRecord | null>(null);
   const [deletingAlbum, setDeletingAlbum] = useState<AlbumRecord | null>(null);
+  // Copying or moving a whole album to another event.
+  const [albumPlacement, setAlbumPlacement] = useState<{ album: AlbumRecord; mode: 'copy' | 'move' } | null>(null);
+  const [albumPlacementEventId, setAlbumPlacementEventId] = useState('');
   const [deletingPhoto, setDeletingPhoto] = useState<(GalleryPhoto & { isDropbox?: boolean }) | null>(null);
   const [profileDisplayName, setProfileDisplayName] = useState('');
   const [profileSlug, setProfileSlug] = useState('');
@@ -792,6 +801,23 @@ export default function EventAlbumManagement() {
     };
   }, [selectedAlbum, galleryData.photos]);
 
+  // An album card's "Add photos" opens the album with its upload window.
+  useEffect(() => {
+    if (!selectedAlbum || !(location.state as { openUpload?: boolean } | null)?.openUpload) return;
+    if (selectedAlbum.source_type === 'upload') setIsUploadDialogOpen(true);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [selectedAlbum, location.state, location.pathname, navigate]);
+
+  // Events an album can be copied or moved to: the same photographer's, since
+  // copies share files and files stay in their photographer's folder.
+  const albumPlacementEvents = useMemo(() => {
+    if (!albumPlacement || !selectedEvent) return [];
+    return galleryData.events
+      .filter((event) => event.owner_id === selectedEvent.owner_id)
+      .filter((event) => albumPlacement.mode === 'copy' || event.id !== albumPlacement.album.event_id)
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+  }, [albumPlacement, selectedEvent, galleryData.events]);
+
   if (isAuthLoading) {
     return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading...</div>;
   }
@@ -909,6 +935,41 @@ export default function EventAlbumManagement() {
         variant: 'destructive',
       });
       return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const openAlbumPlacement = (album: AlbumRecord, mode: 'copy' | 'move') => {
+    // The event form keeps unsaved edits across a reload, and a move can
+    // change this event's cover underneath them.
+    if (hasUnsavedChanges) {
+      toast({ title: 'Save the event first', description: `Then ${mode} the album.` });
+      return;
+    }
+    setAlbumPlacementEventId(mode === 'copy' ? album.event_id : '');
+    setAlbumPlacement({ album, mode });
+  };
+
+  const handleAlbumPlacement = async () => {
+    if (!albumPlacement || !albumPlacementEventId) return;
+    const { album, mode } = albumPlacement;
+    const destination = galleryData.events.find((event) => event.id === albumPlacementEventId);
+    setIsSaving(true);
+    try {
+      const placed = await (mode === 'copy' ? copyAlbum : moveAlbum)({ albumId: album.id, destinationEventId: albumPlacementEventId });
+      setAlbumPlacement(null);
+      toast({
+        title: mode === 'copy' ? 'Album copied' : 'Album moved',
+        description: `"${placed.title}" is now in ${destination?.title ?? 'the event you chose'}.`,
+      });
+      loadData();
+    } catch (error) {
+      toast({
+        title: `Could not ${mode} the album`,
+        description: error instanceof Error ? error.message : `${mode} failed`,
+        variant: 'destructive',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -1418,6 +1479,29 @@ export default function EventAlbumManagement() {
                           <Button asChild variant="secondary" size="icon" className="h-9 w-9" title="Manage Album">
                             <Link to={`/manage/events/${selectedEvent.id}/albums/${album.id}`}><Settings className="h-4 w-4" /></Link>
                           </Button>
+                          {album.source_type === 'upload' && (
+                            <Button
+                              variant="secondary"
+                              size="icon"
+                              className="h-9 w-9"
+                              title="Add photos"
+                              onClick={() =>
+                                navigate(`/manage/events/${selectedEvent.id}/albums/${album.id}`, { state: { openUpload: true } })
+                              }
+                            >
+                              <ImagePlus className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {albumPlacementAllowed(album) && (
+                            <>
+                              <Button variant="secondary" size="icon" className="h-9 w-9" title="Copy album to an event" onClick={() => openAlbumPlacement(album, 'copy')}>
+                                <Copy className="h-4 w-4" />
+                              </Button>
+                              <Button variant="secondary" size="icon" className="h-9 w-9" title="Move album to another event" onClick={() => openAlbumPlacement(album, 'move')}>
+                                <FolderInput className="h-4 w-4" />
+                              </Button>
+                            </>
+                          )}
                           <Button variant="secondary" size="icon" className="h-9 w-9" onClick={() => setDeletingAlbum(album)} title="Delete Album">
                             <Trash2 className="h-4 w-4"  />
                           </Button>
@@ -1858,6 +1942,53 @@ export default function EventAlbumManagement() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={albumPlacement !== null} onOpenChange={(open) => !open && setAlbumPlacement(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {albumPlacement?.mode === 'copy' ? 'Copy' : 'Move'} album "{albumPlacement?.album.title}"
+            </DialogTitle>
+            <DialogDescription>
+              {albumPlacement?.mode === 'copy'
+                ? isLiveDropboxAlbum(albumPlacement.album)
+                  ? 'The copy shows the same Dropbox folder.'
+                  : albumPlacement.album.source_type === 'dropbox'
+                    ? 'The copy shows the same photos as an upload album; it does not sync with Dropbox. No file is copied, so no extra storage is used.'
+                    : 'The copy shows the same photos. No file is copied, so no extra storage is used.'
+                : 'The album moves with its photos and settings. Links and QR codes to its old address stop working.'}
+            </DialogDescription>
+          </DialogHeader>
+          {albumPlacementEvents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">There is no other event yet. Create one first.</p>
+          ) : (
+            <div className="space-y-2">
+              <Label>Destination Event</Label>
+              <Select value={albumPlacementEventId} onValueChange={setAlbumPlacementEventId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Choose an event" />
+                </SelectTrigger>
+                <SelectContent>
+                  {albumPlacementEvents.map((event) => (
+                    <SelectItem key={event.id} value={event.id}>
+                      {event.title}
+                      {event.id === albumPlacement?.album.event_id ? ' (this event)' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAlbumPlacement(null)} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button onClick={handleAlbumPlacement} disabled={isSaving || !albumPlacementEventId}>
+              {isSaving ? 'Working...' : albumPlacement?.mode === 'copy' ? 'Copy album' : 'Move album'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={isMovePhotosDialogOpen} onOpenChange={setIsMovePhotosDialogOpen}>
         <DialogContent>
