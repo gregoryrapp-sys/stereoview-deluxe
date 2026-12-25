@@ -141,6 +141,8 @@ export default function EventAlbumManagement() {
   /** Where the owner was heading when the unsaved-changes prompt opened. */
   const [pendingLeave, setPendingLeave] = useState<string | null>(null);
   const [isEventDialogOpen, setIsEventDialogOpen] = useState(false);
+  // A just-created event: once opened, offer its first album.
+  const [firstAlbumPromptEventId, setFirstAlbumPromptEventId] = useState<string | null>(null);
   const [coverPicker, setCoverPicker] = useState<'profile' | EventRecord | AlbumRecord | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<EventRecord | null>(null);
   const [deletingAlbum, setDeletingAlbum] = useState<AlbumRecord | null>(null);
@@ -864,7 +866,7 @@ export default function EventAlbumManagement() {
     if (!user) return;
     setIsSaving(true);
     try {
-      await createEvent({
+      const created = await createEvent({
         ownerId: user.id,
         title: newEventTitle,
         description: newEventDescription,
@@ -876,7 +878,12 @@ export default function EventAlbumManagement() {
       setNewEventSlugTouched(false);
       setIsEventDialogOpen(false);
       toast({ title: 'Event created' });
-      loadData();
+      // Open the new event; an album is the likely next step.
+      setGalleryData((prevData) => ({ ...prevData, events: [...prevData.events, created] }));
+      setFirstAlbumPromptEventId(created.id);
+      const to = `/manage/events/${created.id}`;
+      if (hasUnsavedChanges) setPendingLeave(to);
+      else navigate(to);
     } catch (error) {
       toast({
         title: 'Could not create event',
@@ -1923,6 +1930,33 @@ export default function EventAlbumManagement() {
           onSynced={loadData}
         />
       )}
+
+      <AlertDialog
+        open={!!selectedEvent && !albumId && firstAlbumPromptEventId === selectedEvent.id && eventAlbums.length === 0}
+        onOpenChange={(open) => !open && setFirstAlbumPromptEventId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Add an album?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Photos go in albums. Add the first album to {selectedEvent?.title || 'this event'} now?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-0">
+            <AlertDialogCancel>Later</AlertDialogCancel>
+            <Button
+              disabled={isSaving}
+              onClick={() => {
+                setFirstAlbumPromptEventId(null);
+                handleAddAlbum();
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              Add Album
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={pendingLeave !== null} onOpenChange={(open) => !open && setPendingLeave(null)}>
         <AlertDialogContent>
