@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,12 +13,15 @@ export default function Login() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { login, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
+  // Back to the page "Sign in" was clicked on, else the gallery.
+  const from = (useLocation().state as { from?: string } | null)?.from;
+  const destination = from && from.startsWith('/') && from !== '/login' ? from : '/gallery';
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      navigate('/gallery');
+      navigate(destination, { replace: true });
     }
-  }, [isAuthenticated, isLoading, navigate]);
+  }, [isAuthenticated, isLoading, navigate, destination]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,7 +32,7 @@ export default function Login() {
     setIsSubmitting(false);
 
     if (!result.error) {
-      navigate('/gallery');
+      navigate(destination, { replace: true });
     } else {
       setError(result.error);
       setPassword('');

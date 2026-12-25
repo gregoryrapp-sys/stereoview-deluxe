@@ -13,6 +13,7 @@ import StereoThumbnail from '@/components/StereoThumbnail';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { QuickViewButton } from '@/components/QuickView';
+import { AccountButton } from '@/components/AccountButton';
 
 const HOME_SORT_OPTIONS = [
   { value: 'title_asc', label: 'Name A-Z' },
@@ -123,14 +124,8 @@ export default function Home() {
               My Private Gallery
             </Link>
           </Button>
-        ) : (
-          <Button asChild variant="secondary" className="gap-2">
-            <Link to="/login">
-              <User className="h-4 w-4" />
-              Photographer Login
-            </Link>
-          </Button>
-        )}
+        ) : null}
+        <AccountButton />
         </div>
       </header>
 

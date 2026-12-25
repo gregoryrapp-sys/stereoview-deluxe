@@ -93,6 +93,7 @@ import { useDropboxListing } from '@/hooks/useDropboxListing';
 import { PhotoCount, PhotoGridSkeleton } from '@/components/PhotoGridStatus';
 import { reportDropboxRefresh } from '@/lib/dropboxRefresh';
 import { albumAlignment } from '@/lib/stereoAlign/types';
+import { AccountButton } from '@/components/AccountButton';
 
 function CoverPreview({
   photo,
@@ -1189,6 +1190,13 @@ export default function EventAlbumManagement() {
             </Button>
           </>
         )}
+        <AccountButton
+          beforeSignOut={() => {
+            if (!hasUnsavedChanges) return true;
+            toast({ title: 'Save your changes first', description: 'Or undo them, then sign out.' });
+            return false;
+          }}
+        />
         <Button asChild className="gap-2" title="Leave management and open this page as visitors see it">
           <Link to={closeTo} onClick={guardLeave(closeTo)}>
             <X className="h-4 w-4" />
