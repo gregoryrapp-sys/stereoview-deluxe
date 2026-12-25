@@ -7,6 +7,7 @@ import { makeSbsThumbnail, makeSbsVideoThumbnail, type SbsThumbnail } from '@/li
 import { isVideoPath, videoContentType } from '@/lib/media';
 import { findSavedUpload, resumableUpload, videoUploadFingerprint } from '@/lib/resumableUpload';
 import { albumAlignment, type StereoAlignment } from '@/lib/stereoAlign/types';
+import { isLiveDropboxAlbum } from '@/lib/albumSource';
 import { folderVideoLink, linkedVideoOf, parseVideoLink } from '../../supabase/functions/_shared/videoLinks';
 import { VIDEO_POSTER_VERSION } from '../../supabase/functions/_shared/videoMedia';
 import type {
@@ -1794,6 +1795,145 @@ export async function copyPhotos({
     if (error) throw error;
   }
   return { copied: rows.length, alreadyThere: sources.length - rows.length };
+}
+
+/**
+ * Whether an album may be copied or moved to another event. An album still
+ * importing from Dropbox is left alone until the import settles; any other
+ * kind moves whole (its Dropbox link and sync go with it) or copies:
+ * upload and Sync albums share their photo files, a Live album its link.
+ */
+export function albumPlacementAllowed(album: Pick<AlbumRecord, 'source_type' | 'import_state'>): boolean {
+  return !(album.source_type === 'dropbox' && album.import_state === 'importing');
+}
+
+/** Saves an album row under a slug free in the destination event. */
+async function withFreeSlug<T>(slug: string, save: (slug: string) => PromiseLike<{ data: T; error: unknown }>): Promise<T> {
+  let attemptSlug = slug;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await save(attemptSlug);
+    if (!error) return data;
+    if ((error as { code?: string }).code !== '23505' || attempt === 2) throw error;
+    attemptSlug = withSlugCollisionSuffix(slug);
+  }
+  throw new Error('Could not find a free album address');
+}
+
+/**
+ * Copies a whole album into an event. The copy keeps the title, text,
+ * privacy and PIN. Photos are shared with the original (copyPhotos), so no
+ * storage is used; a Sync album's copy is an upload album holding the same
+ * photos, since two syncs of one folder would fight. A Live album's copy
+ * shows the same Dropbox folder.
+ */
+export async function copyAlbum({
+  albumId,
+  destinationEventId,
+}: {
+  albumId: string;
+  destinationEventId: string;
+}): Promise<AlbumRecord> {
+  const { data: source, error: sourceError } = await supabase.from('albums').select('*').eq('id', albumId).single();
+  if (sourceError) throw sourceError;
+  const album = source as AlbumRecord;
+  if (!albumPlacementAllowed(album)) throw new Error('This album is still importing from Dropbox. Try again when it is done.');
+  const live = isLiveDropboxAlbum(album);
+
+  const copy = await withFreeSlug<AlbumRecord>(album.slug, (slug) =>
+    supabase
+      .from('albums')
+      .insert({
+        event_id: destinationEventId,
+        title: album.title,
+        description: album.description,
+        slug,
+        source_type: live ? 'dropbox' : 'upload',
+        dropbox_folder_url: live ? album.dropbox_folder_url : null,
+        dropbox_cover_image_name: live ? album.dropbox_cover_image_name : null,
+        lr_swapped_default: album.lr_swapped_default,
+        is_public: album.is_public,
+        is_listed: album.is_listed,
+        password: album.password,
+      } as never)
+      .select('*')
+      .single() as unknown as PromiseLike<{ data: AlbumRecord; error: unknown }>,
+  );
+  if (live) return copy;
+
+  const { data: rows, error: rowsError } = await supabase
+    .from('photos')
+    .select('id, storage_path')
+    .eq('album_id', albumId)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (rowsError) throw rowsError;
+  const photos = (rows ?? []) as Pick<PhotoRecord, 'id' | 'storage_path'>[];
+  await copyPhotos({ photoIds: photos.map((photo) => photo.id), destinationAlbumId: copy.id });
+
+  // The chosen cover: the copy's own row for the same file.
+  const coverPath = photos.find((photo) => photo.id === album.cover_photo_id)?.storage_path;
+  if (coverPath) {
+    const { data: coverRow } = await supabase
+      .from('photos')
+      .select('id')
+      .eq('album_id', copy.id)
+      .eq('storage_path', coverPath)
+      .maybeSingle();
+    const coverId = (coverRow as { id: string } | null)?.id;
+    if (coverId) {
+      const { error } = await supabase.from('albums').update({ cover_photo_id: coverId } as never).eq('id', copy.id);
+      if (!error) copy.cover_photo_id = coverId;
+    }
+  }
+  return copy;
+}
+
+/**
+ * Moves a whole album, with its photos, Dropbox link and sync, to another
+ * event. Files stay where they are. The event it leaves stops using it as
+ * its cover; that event goes back to its default cover.
+ */
+export async function moveAlbum({
+  albumId,
+  destinationEventId,
+}: {
+  albumId: string;
+  destinationEventId: string;
+}): Promise<AlbumRecord> {
+  const { data: source, error: sourceError } = await supabase.from('albums').select('*').eq('id', albumId).single();
+  if (sourceError) throw sourceError;
+  const album = source as AlbumRecord;
+  if (album.event_id === destinationEventId) return album;
+  if (!albumPlacementAllowed(album)) throw new Error('This album is still importing from Dropbox. Try again when it is done.');
+
+  const { data: rows, error: rowsError } = await supabase.from('photos').select('id').eq('album_id', albumId);
+  if (rowsError) throw rowsError;
+  const photoIds = ((rows ?? []) as { id: string }[]).map((photo) => photo.id);
+
+  const moved = await withFreeSlug<AlbumRecord>(album.slug, (slug) =>
+    supabase
+      .from('albums')
+      .update({ event_id: destinationEventId, slug } as never)
+      .eq('id', albumId)
+      .select('*')
+      .single() as unknown as PromiseLike<{ data: AlbumRecord; error: unknown }>,
+  );
+
+  const { error: dropboxCoverError } = await supabase
+    .from('events')
+    .update({ dropbox_cover_album_id: null, dropbox_cover_image_name: null } as never)
+    .eq('id', album.event_id)
+    .eq('dropbox_cover_album_id', albumId);
+  if (dropboxCoverError) throw new Error(`Could not release the event cover: ${dropboxCoverError.message}`);
+  if (photoIds.length > 0) {
+    const { error: coverError } = await supabase
+      .from('events')
+      .update({ cover_photo_id: null } as never)
+      .eq('id', album.event_id)
+      .in('cover_photo_id', photoIds);
+    if (coverError) throw new Error(`Could not release the event cover: ${coverError.message}`);
+  }
+  return moved;
 }
 
 export async function movePhotos({
