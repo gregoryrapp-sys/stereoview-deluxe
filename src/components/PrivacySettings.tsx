@@ -136,6 +136,11 @@ export const PrivacySettings: React.FC<PrivacySettingsProps> = ({
             </Label>
           </div>
         </RadioGroup>
+        {level === 'album' && !isListed && (
+          <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+            This album will not appear in the event's album list. Only people with the album's own link or QR code will see it, not people you share the event with.
+          </p>
+        )}
       </div>
 
       {/* PIN */}

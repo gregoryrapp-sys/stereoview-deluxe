@@ -1211,8 +1211,9 @@ export async function createAlbum({
         slug: attemptSlug,
         source_type: source_type ?? 'upload',
         dropbox_folder_url: dropbox_folder_url ?? null,
-        // Private by default: reachable by link / QR code, not listed.
-        is_listed: false,
+        // Public by default: a Private album is missing from its event's
+        // album list, so sharing the event would not show it.
+        is_listed: true,
       })
       .select('*')
       .single();
